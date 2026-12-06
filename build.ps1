@@ -27,8 +27,8 @@ $src = Get-ChildItem (Join-Path $root "src\*.cpp") | ForEach-Object { $_.FullNam
 
 & $gpp -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter `
     -I"$sdl\include\SDL2" @src `
-    -L"$sdl\lib" -lmingw32 -lSDL2main -lSDL2 `
-    -static-libgcc -static-libstdc++ '-Wl,-Bstatic' -lwinpthread '-Wl,-Bdynamic' -mwindows `
+    -L"$sdl\lib" -lmingw32 -lSDL2main "$sdl\lib\libSDL2.dll.a" `
+    -static -mwindows `
     -o (Join-Path $bin "hero.exe")
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
