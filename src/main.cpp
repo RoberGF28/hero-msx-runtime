@@ -1,0 +1,550 @@
+// PC front-end: window, scaling/filters, audio, keyboard/gamepad, save states.
+#define SDL_MAIN_HANDLED
+#include <SDL.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <map>
+#include <algorithm>
+#include <cmath>
+#include "msx.h"
+#include "menu.h"
+
+// ------------------------------------------------------------------ MSX keys
+
+struct MsxKey { const char* name; int row, bit; SDL_Scancode sc; SDL_Scancode alt; };
+
+static const MsxKey MSX_KEYS[] = {
+    {"0", 0, 0, SDL_SCANCODE_0, SDL_SCANCODE_KP_0}, {"1", 0, 1, SDL_SCANCODE_1, SDL_SCANCODE_KP_1},
+    {"2", 0, 2, SDL_SCANCODE_2, SDL_SCANCODE_KP_2}, {"3", 0, 3, SDL_SCANCODE_3, SDL_SCANCODE_KP_3},
+    {"4", 0, 4, SDL_SCANCODE_4, SDL_SCANCODE_KP_4}, {"5", 0, 5, SDL_SCANCODE_5, SDL_SCANCODE_KP_5},
+    {"6", 0, 6, SDL_SCANCODE_6, SDL_SCANCODE_KP_6}, {"7", 0, 7, SDL_SCANCODE_7, SDL_SCANCODE_KP_7},
+    {"8", 1, 0, SDL_SCANCODE_8, SDL_SCANCODE_KP_8}, {"9", 1, 1, SDL_SCANCODE_9, SDL_SCANCODE_KP_9},
+    {"MINUS", 1, 2, SDL_SCANCODE_MINUS, SDL_SCANCODE_KP_MINUS}, {"CARET", 1, 3, SDL_SCANCODE_EQUALS, SDL_SCANCODE_UNKNOWN},
+    {"YEN", 1, 4, SDL_SCANCODE_BACKSLASH, SDL_SCANCODE_UNKNOWN}, {"AT", 1, 5, SDL_SCANCODE_LEFTBRACKET, SDL_SCANCODE_UNKNOWN},
+    {"LBRACKET", 1, 6, SDL_SCANCODE_RIGHTBRACKET, SDL_SCANCODE_UNKNOWN}, {"SEMICOLON", 1, 7, SDL_SCANCODE_SEMICOLON, SDL_SCANCODE_UNKNOWN},
+    {"COLON", 2, 0, SDL_SCANCODE_APOSTROPHE, SDL_SCANCODE_UNKNOWN}, {"RBRACKET", 2, 1, SDL_SCANCODE_NONUSHASH, SDL_SCANCODE_UNKNOWN},
+    {"COMMA", 2, 2, SDL_SCANCODE_COMMA, SDL_SCANCODE_UNKNOWN}, {"PERIOD", 2, 3, SDL_SCANCODE_PERIOD, SDL_SCANCODE_KP_PERIOD},
+    {"SLASH", 2, 4, SDL_SCANCODE_SLASH, SDL_SCANCODE_KP_DIVIDE}, {"UNDERSCORE", 2, 5, SDL_SCANCODE_NONUSBACKSLASH, SDL_SCANCODE_UNKNOWN},
+    {"A", 2, 6, SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN}, {"B", 2, 7, SDL_SCANCODE_B, SDL_SCANCODE_UNKNOWN},
+    {"C", 3, 0, SDL_SCANCODE_C, SDL_SCANCODE_UNKNOWN}, {"D", 3, 1, SDL_SCANCODE_D, SDL_SCANCODE_UNKNOWN},
+    {"E", 3, 2, SDL_SCANCODE_E, SDL_SCANCODE_UNKNOWN}, {"F", 3, 3, SDL_SCANCODE_F, SDL_SCANCODE_UNKNOWN},
+    {"G", 3, 4, SDL_SCANCODE_G, SDL_SCANCODE_UNKNOWN}, {"H", 3, 5, SDL_SCANCODE_H, SDL_SCANCODE_UNKNOWN},
+    {"I", 3, 6, SDL_SCANCODE_I, SDL_SCANCODE_UNKNOWN}, {"J", 3, 7, SDL_SCANCODE_J, SDL_SCANCODE_UNKNOWN},
+    {"K", 4, 0, SDL_SCANCODE_K, SDL_SCANCODE_UNKNOWN}, {"L", 4, 1, SDL_SCANCODE_L, SDL_SCANCODE_UNKNOWN},
+    {"M", 4, 2, SDL_SCANCODE_M, SDL_SCANCODE_UNKNOWN}, {"N", 4, 3, SDL_SCANCODE_N, SDL_SCANCODE_UNKNOWN},
+    {"O", 4, 4, SDL_SCANCODE_O, SDL_SCANCODE_UNKNOWN}, {"P", 4, 5, SDL_SCANCODE_P, SDL_SCANCODE_UNKNOWN},
+    {"Q", 4, 6, SDL_SCANCODE_Q, SDL_SCANCODE_UNKNOWN}, {"R", 4, 7, SDL_SCANCODE_R, SDL_SCANCODE_UNKNOWN},
+    {"S", 5, 0, SDL_SCANCODE_S, SDL_SCANCODE_UNKNOWN}, {"T", 5, 1, SDL_SCANCODE_T, SDL_SCANCODE_UNKNOWN},
+    {"U", 5, 2, SDL_SCANCODE_U, SDL_SCANCODE_UNKNOWN}, {"V", 5, 3, SDL_SCANCODE_V, SDL_SCANCODE_UNKNOWN},
+    {"W", 5, 4, SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}, {"X", 5, 5, SDL_SCANCODE_X, SDL_SCANCODE_UNKNOWN},
+    {"Y", 5, 6, SDL_SCANCODE_Y, SDL_SCANCODE_UNKNOWN}, {"Z", 5, 7, SDL_SCANCODE_Z, SDL_SCANCODE_UNKNOWN},
+    {"SHIFT", 6, 0, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}, {"CTRL", 6, 1, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL},
+    {"GRAPH", 6, 2, SDL_SCANCODE_LALT, SDL_SCANCODE_UNKNOWN}, {"CAPS", 6, 3, SDL_SCANCODE_CAPSLOCK, SDL_SCANCODE_UNKNOWN},
+    {"KANA", 6, 4, SDL_SCANCODE_RALT, SDL_SCANCODE_UNKNOWN},
+    {"F1", 6, 5, SDL_SCANCODE_F1, SDL_SCANCODE_UNKNOWN}, {"F2", 6, 6, SDL_SCANCODE_F2, SDL_SCANCODE_UNKNOWN},
+    {"F3", 6, 7, SDL_SCANCODE_F3, SDL_SCANCODE_UNKNOWN}, {"F4", 7, 0, SDL_SCANCODE_F4, SDL_SCANCODE_UNKNOWN},
+    {"F5", 7, 1, SDL_SCANCODE_F5, SDL_SCANCODE_UNKNOWN}, {"ESC", 7, 2, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_UNKNOWN},
+    {"TAB", 7, 3, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN}, {"STOP", 7, 4, SDL_SCANCODE_END, SDL_SCANCODE_UNKNOWN},
+    {"BS", 7, 5, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_UNKNOWN}, {"SELECT", 7, 6, SDL_SCANCODE_PAGEUP, SDL_SCANCODE_UNKNOWN},
+    {"RETURN", 7, 7, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER},
+    {"SPACE", 8, 0, SDL_SCANCODE_SPACE, SDL_SCANCODE_UNKNOWN}, {"HOME", 8, 1, SDL_SCANCODE_HOME, SDL_SCANCODE_UNKNOWN},
+    {"INS", 8, 2, SDL_SCANCODE_INSERT, SDL_SCANCODE_UNKNOWN}, {"DEL", 8, 3, SDL_SCANCODE_DELETE, SDL_SCANCODE_UNKNOWN},
+    {"LEFT", 8, 4, SDL_SCANCODE_LEFT, SDL_SCANCODE_UNKNOWN}, {"UP", 8, 5, SDL_SCANCODE_UP, SDL_SCANCODE_UNKNOWN},
+    {"DOWN", 8, 6, SDL_SCANCODE_DOWN, SDL_SCANCODE_UNKNOWN}, {"RIGHT", 8, 7, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UNKNOWN},
+};
+
+static const MsxKey* findKey(const std::string& n) {
+    for (const MsxKey& k : MSX_KEYS) if (n == k.name) return &k;
+    return nullptr;
+}
+
+// ------------------------------------------------------------------ config
+
+struct Config {
+    std::string rom;
+    int scale = 3;
+    bool fullscreen = false;
+    std::string filter = "scanlines";   // sharp | smooth | scanlines | crt
+    bool integerScale = true;
+    bool aspect43 = false;
+    bool spriteLimit = false;           // false = no sprite dropout / flicker
+    int volume = 70;
+    // gamepad -> MSX mapping
+    std::string padA = "", padB = "", padX = "", padY = "";   // face buttons already act as joystick triggers
+    std::string padStart = "1", padBack = "STOP";
+    bool padToJoystick = true;          // also feed MSX joystick port 1
+    bool startMenu = true;              // starting-level menu over the demo loop
+};
+
+static std::string trim(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+static void loadConfig(const std::string& path, Config& c) {
+    std::ifstream f(path);
+    if (!f) return;
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+        bool b = (v == "1" || v == "true" || v == "yes" || v == "on");
+        if (k == "rom") c.rom = v;
+        else if (k == "scale") c.scale = std::max(1, std::atoi(v.c_str()));
+        else if (k == "fullscreen") c.fullscreen = b;
+        else if (k == "filter") c.filter = v;
+        else if (k == "integer_scale") c.integerScale = b;
+        else if (k == "aspect_4_3") c.aspect43 = b;
+        else if (k == "sprite_limit") c.spriteLimit = b;
+        else if (k == "volume") c.volume = std::clamp(std::atoi(v.c_str()), 0, 100);
+        else if (k == "pad_a") c.padA = v;
+        else if (k == "pad_b") c.padB = v;
+        else if (k == "pad_x") c.padX = v;
+        else if (k == "pad_y") c.padY = v;
+        else if (k == "pad_start") c.padStart = v;
+        else if (k == "pad_back") c.padBack = v;
+        else if (k == "pad_to_joystick") c.padToJoystick = b;
+        else if (k == "start_menu") c.startMenu = b;
+    }
+}
+
+static void writeDefaultConfig(const std::string& path, const Config& c) {
+    std::ofstream f(path);
+    if (!f) return;
+    f << "# H.E.R.O. MSX runtime settings\n"
+         "# Path to your cartridge ROM (relative to this folder or absolute)\n"
+         "rom = " << c.rom << "\n"
+         "# Window scale factor (window mode)\n"
+         "scale = " << c.scale << "\n"
+         "fullscreen = " << (c.fullscreen ? 1 : 0) << "\n"
+         "# sharp | smooth | scanlines | crt\n"
+         "filter = " << c.filter << "\n"
+         "integer_scale = " << (c.integerScale ? 1 : 0) << "\n"
+         "# 1 = stretch to 4:3 like a TV, 0 = square pixels\n"
+         "aspect_4_3 = " << (c.aspect43 ? 1 : 0) << "\n"
+         "# 1 = original hardware limit of 4 sprites per line (causes flicker/dropout)\n"
+         "sprite_limit = " << (c.spriteLimit ? 1 : 0) << "\n"
+         "volume = " << c.volume << "\n"
+         "# Gamepad buttons -> MSX key names (SPACE, RETURN, ESC, F1..F5, A..Z, 0..9, SHIFT, CTRL, ...)\n"
+         "pad_a = " << c.padA << "\npad_b = " << c.padB << "\npad_x = " << c.padX << "\npad_y = " << c.padY << "\n"
+         "pad_start = " << c.padStart << "\npad_back = " << c.padBack << "\n"
+         "# Gamepad d-pad/stick also drives the MSX cursor keys; 1 = additionally drive MSX joystick port 1\n"
+         "pad_to_joystick = " << (c.padToJoystick ? 1 : 0) << "\n"
+         "# 1 = show the starting-level menu over the demo loop\n"
+         "start_menu = " << (c.startMenu ? 1 : 0) << "\n";
+}
+
+// ------------------------------------------------------------------ helpers
+
+static std::string baseDir() {
+    char* p = SDL_GetBasePath();
+    std::string s = p ? p : "";
+    SDL_free(p);
+    return s;
+}
+
+static bool fileExists(const std::string& p) { std::ifstream f(p, std::ios::binary); return bool(f); }
+
+static bool saveBMP(const uint32_t* pixels, const std::string& path) {
+    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom((void*)pixels, VDP::FB_W, VDP::FB_H, 32, VDP::FB_W * 4,
+                                                        SDL_PIXELFORMAT_ARGB8888);
+    if (!s) return false;
+    bool ok = SDL_SaveBMP(s, path.c_str()) == 0;
+    SDL_FreeSurface(s);
+    return ok;
+}
+
+// Scripted input for headless testing: "KEY@start-end;KEY@start-end"  (frames)
+struct ScriptEvent { const MsxKey* key; int joyBit; int start, end; int menuAct = -1; };
+
+static std::vector<ScriptEvent> parseScript(const std::string& s) {
+    std::vector<ScriptEvent> out;
+    std::stringstream ss(s);
+    std::string item;
+    while (std::getline(ss, item, ';')) {
+        size_t at = item.find('@'), dash = item.find('-', at);
+        if (at == std::string::npos || dash == std::string::npos) continue;
+        std::string name = item.substr(0, at);
+        ScriptEvent e{findKey(name), -1, std::atoi(item.substr(at + 1, dash - at - 1).c_str()),
+                      std::atoi(item.substr(dash + 1).c_str())};
+        static const char* joyNames[] = {"JUP", "JDOWN", "JLEFT", "JRIGHT", "JA", "JB"};
+        for (int i = 0; i < 6; i++) if (name == joyNames[i]) e.joyBit = i;
+        static const char* menuNames[] = {"MENU_UP", "MENU_DOWN", "MENU_OK", "MENU_ESC"};
+        for (int i = 0; i < 4; i++) if (name == menuNames[i]) e.menuAct = i;
+        if (e.key || e.joyBit >= 0 || e.menuAct >= 0) out.push_back(e);
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------ main
+
+int main(int argc, char** argv) {
+    std::string dir = baseDir();
+    std::string cfgPath = dir + "hero.ini";
+    Config cfg;
+    loadConfig(cfgPath, cfg);
+
+    int headlessFrames = 0, shotEvery = 0;
+    std::string shotPath, script, romArg, wavPath, ramPath;
+    bool traceBios = false;
+    long traceCount = 0;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
+        if (a == "--headless") headlessFrames = std::atoi(next().c_str());
+        else if (a == "--shot") shotPath = next();
+        else if (a == "--wav") wavPath = next();
+        else if (a == "--dumpram") ramPath = next();
+        else if (a == "--shot-every") shotEvery = std::atoi(next().c_str());
+        else if (a == "--input") script = next();
+        else if (a == "--trace-bios") traceBios = true;
+        else if (a == "--trace") traceCount = std::atol(next().c_str());
+        else if (a == "--sprite-limit") cfg.spriteLimit = true;
+        else romArg = a;
+    }
+
+    // Locate the ROM
+    std::string romPath = romArg;
+    if (romPath.empty() && !cfg.rom.empty()) romPath = (cfg.rom.find(':') != std::string::npos || cfg.rom[0] == '/' || cfg.rom[0] == '\\') ? cfg.rom : dir + cfg.rom;
+    if (romPath.empty()) {
+        for (const char* n : {"hero.rom", "roms/hero.rom"}) if (fileExists(dir + n)) { romPath = dir + n; break; }
+    }
+
+    MSX msx;
+    msx.traceBios = traceBios;
+    msx.traceCount = traceCount;
+    msx.vdp.spriteLimit = cfg.spriteLimit;
+    msx.psg.volume = cfg.volume / 100.0f;
+    std::string err;
+    if (romPath.empty() || !msx.loadROM(romPath, err)) {
+        std::string msg = romPath.empty()
+            ? "No ROM found.\n\nCopy your H.E.R.O. cartridge ROM next to the program as 'hero.rom',\n"
+              "or set 'rom = <path>' in hero.ini, or drag the ROM onto hero.exe."
+            : "Could not load ROM: " + err;
+        if (headlessFrames) std::fprintf(stderr, "%s\n", msg.c_str());
+        else SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "H.E.R.O.", msg.c_str(), nullptr);
+        return 1;
+    }
+    if (!fileExists(cfgPath) && !headlessFrames) writeDefaultConfig(cfgPath, cfg);
+
+    StartMenu menu;
+    menu.enabled = cfg.startMenu;
+    static uint32_t disp[VDP::FB_W * VDP::FB_H];   // game picture + menu overlay
+
+    std::vector<ScriptEvent> events = parseScript(script);
+    auto applyScript = [&](int frame) {
+        for (const ScriptEvent& e : events) {
+            bool on = frame >= e.start && frame < e.end;
+            if (frame != e.start && frame != e.end) continue;
+            if (e.menuAct >= 0 && on) menu.action(StartMenu::Action(e.menuAct));
+            if (e.key) msx.setKey(e.key->row, e.key->bit, on);
+            if (e.joyBit >= 0) { if (on) msx.joy[0] |= 1 << e.joyBit; else msx.joy[0] &= ~(1 << e.joyBit); }
+        }
+    };
+
+    // ---------------- headless test mode
+    if (headlessFrames > 0) {
+        SDL_Init(0);
+        std::vector<float> audioOut;
+        for (int f = 0; f < headlessFrames; f++) {
+            applyScript(f);
+            menu.frame(msx);
+            msx.runFrame();
+            if (!wavPath.empty()) audioOut.insert(audioOut.end(), msx.psg.samples.begin(), msx.psg.samples.end());
+            msx.psg.samples.clear();
+            if (shotEvery && !shotPath.empty() && f % shotEvery == shotEvery - 1) {
+                char buf[512];
+                std::snprintf(buf, sizeof(buf), "%s_%05d.bmp", shotPath.c_str(), f + 1);
+                menu.render(msx.vdp.fb, disp);
+                saveBMP(disp, buf);
+            }
+        }
+        menu.render(msx.vdp.fb, disp);
+        if (!shotPath.empty() && !shotEvery) saveBMP(disp, shotPath);
+        if (!ramPath.empty()) { std::ofstream r(ramPath, std::ios::binary); r.write((const char*)msx.ramData() + 0xC000, 0x2000); }
+        if (!wavPath.empty()) {
+            std::ofstream w(wavPath, std::ios::binary);
+            uint32_t n = uint32_t(audioOut.size()), dataBytes = n * 2, rate = 44100, byteRate = rate * 2;
+            uint16_t fmt = 1, ch = 1, align = 2, bits = 16;
+            uint32_t riff = 36 + dataBytes, fmtLen = 16;
+            w.write("RIFF", 4); w.write((char*)&riff, 4); w.write("WAVEfmt ", 8); w.write((char*)&fmtLen, 4);
+            w.write((char*)&fmt, 2); w.write((char*)&ch, 2); w.write((char*)&rate, 4); w.write((char*)&byteRate, 4);
+            w.write((char*)&align, 2); w.write((char*)&bits, 2); w.write("data", 4); w.write((char*)&dataBytes, 4);
+            float peak = 0;
+            for (float s : audioOut) {
+                peak = std::max(peak, std::fabs(s));
+                int16_t v = int16_t(std::clamp(s, -1.0f, 1.0f) * 32767);
+                w.write((char*)&v, 2);
+            }
+            std::printf("wrote %u samples, peak %.3f\n", n, peak);
+        }
+        std::printf("ran %d frames, PC=%04X\n", headlessFrames, msx.cpu.s.pc.w);
+        SDL_Quit();
+        return 0;
+    }
+
+    // ---------------- interactive
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "H.E.R.O.", SDL_GetError(), nullptr);
+        return 1;
+    }
+    std::string mapPath = dir + "gamecontrollerdb.txt";
+    if (fileExists(mapPath)) SDL_GameControllerAddMappingsFromFile(mapPath.c_str());
+
+    SDL_Window* win = SDL_CreateWindow("H.E.R.O.", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                       VDP::FB_W * cfg.scale, VDP::FB_H * cfg.scale,
+                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
+                                           (cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
+    SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, VDP::FB_W, VDP::FB_H);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+
+    SDL_AudioSpec want{}, have{};
+    want.freq = 44100;
+    want.format = AUDIO_F32SYS;
+    want.channels = 1;
+    want.samples = 512;
+    SDL_AudioDeviceID audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+    if (audio) SDL_PauseAudioDevice(audio, 0);
+
+    SDL_GameController* pad = nullptr;
+    for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
+        if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+
+    const char* filters[] = {"sharp", "smooth", "scanlines", "crt"};
+    int filterIdx = 2;
+    for (int i = 0; i < 4; i++) if (cfg.filter == filters[i]) filterIdx = i;
+
+    std::string statePath = dir + "hero.state";
+    std::string osd;
+    Uint32 osdUntil = 0;
+    auto notify = [&](const std::string& m) {
+        osd = m;
+        osdUntil = SDL_GetTicks() + 1500;
+        SDL_SetWindowTitle(win, ("H.E.R.O. - " + m).c_str());
+    };
+
+    // Gamepad state -> MSX
+    uint8_t padDirs = 0;            // bit0 up,1 down,2 left,3 right
+    std::map<int, const MsxKey*> padButtonKeys = {
+        {SDL_CONTROLLER_BUTTON_A, findKey(cfg.padA)}, {SDL_CONTROLLER_BUTTON_B, findKey(cfg.padB)},
+        {SDL_CONTROLLER_BUTTON_X, findKey(cfg.padX)}, {SDL_CONTROLLER_BUTTON_Y, findKey(cfg.padY)},
+        {SDL_CONTROLLER_BUTTON_START, findKey(cfg.padStart)}, {SDL_CONTROLLER_BUTTON_BACK, findKey(cfg.padBack)},
+    };
+    uint8_t padButtonsJoy = 0;
+    uint8_t kbdDirs = 0;
+    int stickZone = 0;
+
+    auto refreshDirections = [&]() {
+        uint8_t d = padDirs;
+        msx.setKey(8, 5, (d & 1) || (kbdDirs & 1));
+        msx.setKey(8, 6, (d & 2) || (kbdDirs & 2));
+        msx.setKey(8, 4, (d & 4) || (kbdDirs & 4));
+        msx.setKey(8, 7, (d & 8) || (kbdDirs & 8));
+        msx.joy[0] = cfg.padToJoystick ? uint8_t(d | padButtonsJoy) : 0;
+    };
+
+    bool running = true, paused = false, fast = false;
+    int frame = 0;
+    const double frameMs = 1000.0 / 59.922;
+    Uint64 perfFreq = SDL_GetPerformanceFrequency();
+    Uint64 nextFrame = SDL_GetPerformanceCounter();
+
+    while (running) {
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            switch (ev.type) {
+            case SDL_QUIT: running = false; break;
+            case SDL_KEYDOWN:
+            case SDL_KEYUP: {
+                bool down = ev.type == SDL_KEYDOWN;
+                SDL_Scancode sc = ev.key.keysym.scancode;
+                if (down && !ev.key.repeat) {
+                    bool alt = ev.key.keysym.mod & KMOD_ALT;
+                    if (sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN)) {
+                        cfg.fullscreen = !cfg.fullscreen;
+                        SDL_SetWindowFullscreen(win, cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                        continue;
+                    }
+                    if (sc == SDL_SCANCODE_F6) { notify(msx.saveState(statePath) ? "State saved" : "Save failed"); continue; }
+                    if (sc == SDL_SCANCODE_F7) { notify(msx.loadState(statePath) ? "State loaded" : "No saved state"); continue; }
+                    if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); notify("Reset"); continue; }
+                    if (sc == SDL_SCANCODE_F9) {
+                        msx.vdp.spriteLimit = !msx.vdp.spriteLimit;
+                        notify(msx.vdp.spriteLimit ? "Sprite limit ON (original flicker)" : "Sprite limit OFF (no flicker)");
+                        continue;
+                    }
+                    if (sc == SDL_SCANCODE_F10) { filterIdx = (filterIdx + 1) % 4; notify(std::string("Filter: ") + filters[filterIdx]); continue; }
+                    if (sc == SDL_SCANCODE_F12) {
+                        char name[64];
+                        std::snprintf(name, sizeof(name), "screenshot_%05d.bmp", frame);
+                        notify(saveBMP(msx.vdp.fb, dir + name) ? std::string("Saved ") + name : "Screenshot failed");
+                        continue;
+                    }
+                    if (sc == SDL_SCANCODE_PAUSE) { paused = !paused; notify(paused ? "Paused" : "Resumed"); continue; }
+                }
+                if (sc == SDL_SCANCODE_TAB) { fast = down; continue; }
+                // Starting-level menu takes navigation keys while it is shown.
+                if (down && menu.visible) {
+                    bool used = false;
+                    if (sc == SDL_SCANCODE_UP) used = menu.action(StartMenu::UP);
+                    else if (sc == SDL_SCANCODE_DOWN) used = menu.action(StartMenu::DOWN);
+                    else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE)
+                        used = menu.action(StartMenu::CONFIRM);
+                    else if (sc == SDL_SCANCODE_ESCAPE) used = menu.action(StartMenu::CANCEL);
+                    else if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_5) used = menu.digit(sc - SDL_SCANCODE_1 + 1);
+                    else if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_5) used = menu.digit(sc - SDL_SCANCODE_KP_1 + 1);
+                    if (used) continue;
+                }
+                // Arrow keys are tracked separately so the gamepad can share them.
+                int dirBit = sc == SDL_SCANCODE_UP ? 1 : sc == SDL_SCANCODE_DOWN ? 2 : sc == SDL_SCANCODE_LEFT ? 4 : sc == SDL_SCANCODE_RIGHT ? 8 : 0;
+                if (dirBit) {
+                    if (down) kbdDirs |= dirBit; else kbdDirs &= ~dirBit;
+                    refreshDirections();
+                    continue;
+                }
+                for (const MsxKey& k : MSX_KEYS)
+                    if (sc != SDL_SCANCODE_UNKNOWN && (k.sc == sc || k.alt == sc)) msx.setKey(k.row, k.bit, down);
+                break;
+            }
+            case SDL_CONTROLLERDEVICEADDED:
+                if (!pad) pad = SDL_GameControllerOpen(ev.cdevice.which);
+                break;
+            case SDL_CONTROLLERDEVICEREMOVED:
+                if (pad && SDL_GameControllerFromInstanceID(ev.cdevice.which) == pad) {
+                    SDL_GameControllerClose(pad);
+                    pad = nullptr;
+                    padDirs = 0; padButtonsJoy = 0;
+                    refreshDirections();
+                }
+                break;
+            case SDL_CONTROLLERBUTTONDOWN:
+            case SDL_CONTROLLERBUTTONUP: {
+                bool down = ev.type == SDL_CONTROLLERBUTTONDOWN;
+                int b = ev.cbutton.button;
+                if (down && menu.visible) {
+                    bool used = false;
+                    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) used = menu.action(StartMenu::UP);
+                    else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) used = menu.action(StartMenu::DOWN);
+                    else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_START) used = menu.action(StartMenu::CONFIRM);
+                    else if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_BACK) used = menu.action(StartMenu::CANCEL);
+                    if (used) break;
+                }
+                int dirBit = b == SDL_CONTROLLER_BUTTON_DPAD_UP ? 1 : b == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? 2 :
+                             b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? 4 : b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? 8 : 0;
+                if (dirBit) {
+                    if (down) padDirs |= dirBit; else padDirs &= ~dirBit;
+                } else {
+                    auto it = padButtonKeys.find(b);
+                    if (it != padButtonKeys.end() && it->second) msx.setKey(it->second->row, it->second->bit, down);
+                    int jb = (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_Y) ? 0x10 :
+                             (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_X) ? 0x20 : 0;
+                    if (jb) { if (down) padButtonsJoy |= jb; else padButtonsJoy &= ~jb; }
+                    if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) fast = down;
+                }
+                refreshDirections();
+                break;
+            }
+            case SDL_CONTROLLERAXISMOTION: {
+                const int dead = 12000;
+                int v = ev.caxis.value;
+                if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                    int zone = v < -dead ? -1 : v > dead ? 1 : 0;
+                    if (menu.visible && zone != stickZone && zone != 0)
+                        menu.action(zone < 0 ? StartMenu::UP : StartMenu::DOWN);
+                    stickZone = zone;
+                }
+                if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+                    padDirs = (padDirs & ~(4 | 8)) | (v < -dead ? 4 : 0) | (v > dead ? 8 : 0);
+                } else if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                    padDirs = (padDirs & ~(1 | 2)) | (v < -dead ? 1 : 0) | (v > dead ? 2 : 0);
+                } else break;
+                refreshDirections();
+                break;
+            }
+            default: break;
+            }
+        }
+
+        if (!paused) {
+            int runs = fast ? 4 : 1;
+            for (int i = 0; i < runs; i++) {
+                menu.frame(msx);
+                msx.runFrame();
+                frame++;
+                if (audio && !fast && !msx.psg.samples.empty())
+                    SDL_QueueAudio(audio, msx.psg.samples.data(), Uint32(msx.psg.samples.size() * sizeof(float)));
+                msx.psg.samples.clear();
+            }
+        }
+
+        // ---- present
+        menu.render(msx.vdp.fb, disp);
+        SDL_UpdateTexture(tex, nullptr, disp, VDP::FB_W * 4);
+        bool smooth = filterIdx == 1 || filterIdx == 3;
+        SDL_SetTextureScaleMode(tex, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+        int ww, wh;
+        SDL_GetRendererOutputSize(ren, &ww, &wh);
+        double srcW = cfg.aspect43 ? VDP::FB_H * 4.0 / 3.0 : VDP::FB_W, srcH = VDP::FB_H;
+        double sc = std::min(ww / srcW, wh / srcH);
+        if (cfg.integerScale && sc >= 1.0) sc = std::floor(sc);
+        SDL_Rect dst;
+        dst.w = int(srcW * sc);
+        dst.h = int(srcH * sc);
+        dst.x = (ww - dst.w) / 2;
+        dst.y = (wh - dst.h) / 2;
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        SDL_RenderCopy(ren, tex, nullptr, &dst);
+        if (filterIdx >= 2) {
+            // Darken the lower part of every source line to imitate CRT scanlines.
+            double lineH = double(dst.h) / VDP::FB_H;
+            if (lineH >= 2.0) {
+                SDL_SetRenderDrawColor(ren, 0, 0, 0, filterIdx == 3 ? 110 : 80);
+                int band = std::max(1, int(lineH / 3.0));
+                std::vector<SDL_Rect> rects;
+                rects.reserve(VDP::FB_H);
+                for (int y = 0; y < VDP::FB_H; y++)
+                    rects.push_back(SDL_Rect{dst.x, dst.y + int((y + 1) * lineH) - band, dst.w, band});
+                SDL_RenderFillRects(ren, rects.data(), int(rects.size()));
+            }
+        }
+        if (paused) {
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
+            SDL_RenderFillRect(ren, &dst);
+        }
+        SDL_RenderPresent(ren);
+        if (!osd.empty() && SDL_GetTicks() > osdUntil) { osd.clear(); SDL_SetWindowTitle(win, "H.E.R.O."); }
+
+        // ---- pacing: audio-driven when possible, otherwise timer-driven
+        if (fast) {
+            nextFrame = SDL_GetPerformanceCounter();
+        } else if (audio && !paused) {
+            const Uint32 target = Uint32(have.freq * sizeof(float) * 3 / 60);  // ~3 frames buffered
+            while (SDL_GetQueuedAudioSize(audio) > target) SDL_Delay(1);
+            if (SDL_GetQueuedAudioSize(audio) == 0) nextFrame = SDL_GetPerformanceCounter();
+        } else {
+            nextFrame += Uint64(frameMs * perfFreq / 1000.0);
+            Uint64 now = SDL_GetPerformanceCounter();
+            if (nextFrame > now) SDL_Delay(Uint32((nextFrame - now) * 1000 / perfFreq));
+            else nextFrame = now;
+        }
+    }
+
+    if (pad) SDL_GameControllerClose(pad);
+    if (audio) SDL_CloseAudioDevice(audio);
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+}

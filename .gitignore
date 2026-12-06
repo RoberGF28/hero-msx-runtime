@@ -1,0 +1,16 @@
+# Never commit game ROMs
+*.rom
+*.ROM
+*.mx1
+*.mx2
+
+# Build output (also holds the local ROM copy)
+bin/
+
+# Downloaded dependencies (build.ps1 fetches SDL2 automatically)
+third_party/
+
+# Runtime files
+*.state
+screenshot_*.bmp
+hero.ini

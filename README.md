@@ -1,0 +1,72 @@
+# H.E.R.O. MSX runtime
+
+A small, dedicated MSX1 runtime for Windows that plays your own copy of the
+H.E.R.O. cartridge as a native program. It contains no game data and needs no
+MSX BIOS: you supply the ROM file, and a small built-in replacement handles the
+few system routines the game touches.
+
+## Running
+
+Put your cartridge ROM next to `hero.exe` as `hero.rom` (or set `rom = ...` in
+`hero.ini`, or drag the ROM onto `hero.exe`), then start `bin\hero.exe`.
+`SDL2.dll` must stay next to the exe.
+
+## Starting-level menu
+
+While the game's demo loop plays, the runtime shows a "Starting level" menu
+(Level 1, 5, 9, 13, PRO). Pick with Up/Down + Enter, keys 1–5, or the gamepad
+(D-pad + A/Start). Esc / B hides it and lets the demo run; it comes back after
+a reset (F8). The menu only presses the game's own number keys. Turn it off
+with `start_menu = 0` in `hero.ini`.
+
+## Controls
+
+| Action              | Keyboard          | Gamepad                 |
+|---------------------|-------------------|-------------------------|
+| Start game          | 1                 | Start                   |
+| Move / fly          | Arrow keys        | D-pad / left stick      |
+| Fire                | Space             | A / Y                   |
+| Pause (in-game)     | End (MSX STOP)    | Back                    |
+
+Every other PC key is passed to the MSX keyboard (letters, digits, F1–F5,
+Esc, Enter, Shift, Ctrl...).
+
+## Hotkeys
+
+| Key         | Function                                             |
+|-------------|------------------------------------------------------|
+| F6 / F7     | Save / load state (`hero.state`)                     |
+| F8          | Reset                                                |
+| F9          | Toggle the original 4-sprites-per-line limit         |
+| F10         | Cycle filter: sharp, smooth, scanlines, crt          |
+| F11, Alt+Enter | Fullscreen                                        |
+| F12         | Screenshot (BMP)                                     |
+| Tab (hold), RB | Fast forward                                      |
+| Pause       | Pause emulation                                      |
+
+## Settings (`hero.ini`)
+
+Created on first run. Options: window `scale`, `fullscreen`, `filter`,
+`integer_scale`, `aspect_4_3`, `sprite_limit`, `volume`, and gamepad button →
+MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
+
+## Building
+
+Needs the WinLibs MinGW-w64 GCC toolchain (`winget install BrechtSanders.WinLibs.POSIX.UCRT`).
+The SDL2 MinGW package is downloaded into `third_party\` automatically on the first build.
+No ROM is included in this repository; supply your own.
+
+    powershell -ExecutionPolicy Bypass -File build.ps1
+
+## Debug options
+
+    hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix]
+             [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N]
+
+## Source layout
+
+- `src/z80.*` – Z80 CPU
+- `src/vdp.*` – TMS9918A video chip (all four modes, sprites, collision)
+- `src/psg.*` – AY-3-8910 sound chip
+- `src/msx.*` – machine: slots, RAM, keyboard PPI, replacement BIOS, save states
+- `src/main.cpp` – SDL2 front-end: window, filters, audio, input, config
