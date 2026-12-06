@@ -32,7 +32,13 @@ extern const CameraPreset CAMERAS[CAMERA_PRESETS];
 
 // fb, layer and colorIndex are w*h (the VDP framebuffer); out is
 // (w*FACTOR) x (h*FACTOR) ARGB.
+//
+// Optional smoothing: smoothColor and owner come from upscale::scale() at the
+// same FACTOR. With them, outlines follow the smoothed edges (each output-size
+// sub-pixel belongs to the column owner names) and front faces use the
+// smoothed, anti-aliased colours.
 void render(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex, int w, int h,
-            uint32_t* out, const Params& p);
+            uint32_t* out, const Params& p,
+            const uint32_t* smoothColor = nullptr, const int32_t* owner = nullptr);
 
 }

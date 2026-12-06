@@ -59,6 +59,10 @@ the hero and enemies float in front as slabs. Walls cast shadows and darken
 the background around them. F4 cycles the camera: above-left, above,
 above-right, low, steep. The starting-level menu is always shown flat.
 
+The filter still applies in 2.5D: with `hd` (the default) the relief follows
+the smoothed outlines and uses the smoothed colours; any other filter gives
+blocky, pixel-exact relief.
+
 ## Settings (`hero.ini`)
 
 Created on first run. Options: window `scale`, `fullscreen`, `filter`,
@@ -77,7 +81,7 @@ No ROM is included in this repository; supply your own.
 
 ## Debug options
 
-    hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp] [--3d-shot out.bmp --3d-camera 0-4]
+    hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp] [--3d-shot out.bmp --3d-camera 0-4 [--3d-sharp]]
              [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N]
 
 ## Source layout

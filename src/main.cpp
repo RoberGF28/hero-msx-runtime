@@ -223,6 +223,7 @@ int main(int argc, char** argv) {
     int headlessFrames = 0, shotEvery = 0;
     std::string shotPath, hdShotPath, shot3dPath, script, romArg, wavPath, ramPath;
     int shot3dCamera = 0;
+    bool shot3dSharp = false;
     bool traceBios = false;
     long traceCount = 0;
     for (int i = 1; i < argc; i++) {
@@ -232,7 +233,8 @@ int main(int argc, char** argv) {
         else if (a == "--shot") shotPath = next();
         else if (a == "--hd-shot") hdShotPath = next();
         else if (a == "--3d-shot") shot3dPath = next();
-        else if (a == "--3d-camera") shot3dCamera = std::clamp(std::atoi(next().c_str()), 0, view25d::CAMERA_PRESETS - 1);
+        else if (a == "--3d-sharp") shot3dSharp = true;
+        else if (a == "--3d-camera")shot3dCamera = std::clamp(std::atoi(next().c_str()), 0, view25d::CAMERA_PRESETS - 1);
         else if (a == "--wav") wavPath = next();
         else if (a == "--dumpram") ramPath = next();
         else if (a == "--shot-every") shotEvery = std::atoi(next().c_str());
@@ -315,10 +317,21 @@ int main(int argc, char** argv) {
             view25d::Params vp = view3dParams(cfg, shot3dCamera);
             Uint64 t0 = SDL_GetPerformanceCounter();
             const int RUNS = 20;
-            for (int r = 0; r < RUNS; r++)
-                view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, img.data(), vp);
+            bool smooth = cfg.filter == "hd" && !shot3dSharp;
+            std::vector<uint32_t> smoothCol(smooth ? img.size() : 0);
+            std::vector<int32_t> owner(smooth ? img.size() : 0);
+            for (int r = 0; r < RUNS; r++) {
+                if (smooth) {
+                    upscale::scale(disp, VDP::FB_W, VDP::FB_H, smoothCol.data(), owner.data());
+                    view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, img.data(), vp,
+                                    smoothCol.data(), owner.data());
+                } else {
+                    view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, img.data(), vp);
+                }
+            }
             double ms = double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency()) / RUNS;
-            std::printf("2.5D render (%s): %.2f ms\n", view25d::CAMERAS[shot3dCamera].name, ms);
+            std::printf("2.5D render (%s, %s): %.2f ms\n", view25d::CAMERAS[shot3dCamera].name,
+                        smooth ? "hd" : "sharp", ms);
             saveBMP(img.data(), shot3dPath, VDP::FB_W * F, VDP::FB_H * F);
         }
         if (!ramPath.empty()) { std::ofstream r(ramPath, std::ios::binary); r.write((const char*)msx.ramData() + 0xC000, 0x2000); }
@@ -362,6 +375,8 @@ int main(int argc, char** argv) {
     SDL_Texture* texHD = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, HD_W, HD_H);
     if (texHD) SDL_SetTextureScaleMode(texHD, SDL_ScaleModeLinear);
     std::vector<uint32_t> hdBuf(size_t(HD_W) * HD_H);
+    std::vector<uint32_t> smoothBuf(size_t(HD_W) * HD_H);   // hd colours feeding the 2.5D view
+    std::vector<int32_t> ownerBuf(size_t(HD_W) * HD_H);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
 
     SDL_AudioSpec want{}, have{};
@@ -568,7 +583,14 @@ int main(int argc, char** argv) {
         bool relief = view3d && texHD && !menu.visible;   // the menu is drawn flat
         bool hd = relief || filterIdx == FILTER_HD;
         if (relief) {
-            view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hdBuf.data(), viewParams);
+            if (filterIdx == FILTER_HD) {
+                // Smooth the outlines first; the relief then follows the smoothed edges.
+                upscale::scale(disp, VDP::FB_W, VDP::FB_H, smoothBuf.data(), ownerBuf.data());
+                view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hdBuf.data(),
+                                viewParams, smoothBuf.data(), ownerBuf.data());
+            } else {
+                view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hdBuf.data(), viewParams);
+            }
             SDL_UpdateTexture(texHD, nullptr, hdBuf.data(), HD_W * 4);
         } else if (hd) {
             upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());

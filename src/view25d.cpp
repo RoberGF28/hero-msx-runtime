@@ -65,7 +65,7 @@ std::vector<float> blockMax;    // tallest column per BLOCK x BLOCK area
 }  // namespace
 
 void render(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex, int w, int h,
-            uint32_t* out, const Params& p) {
+            uint32_t* out, const Params& p, const uint32_t* smoothColor, const int32_t* owner) {
     const int n = w * h;
     cells.resize(n);
     solidSum.assign(size_t(w + 1) * (h + 1), 0);
@@ -146,6 +146,8 @@ void render(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex,
     const float m = std::max(std::fabs(kx), std::fabs(ky));
     const float dz = m > 0.01f ? std::min(0.5f, 1.0f / (F * m)) : maxTop + 1.0f;
     const bool rowsFirst = std::fabs(ky) >= std::fabs(kx);
+    const bool smooth = smoothColor && owner;
+    const int pad = smooth ? 1 : 0;
 
     auto rows = [&](int yFrom, int yTo) {
         for (int Y = yFrom; Y < yTo; Y++)
@@ -157,21 +159,37 @@ void render(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex,
                 // Start just above the tallest column this ray can pass through.
                 int ax = int(u) - BIAS, bx = int(u - maxTop * kx) - BIAS;
                 int ay = int(v) - BIAS, by = int(v - maxTop * ky) - BIAS;
-                int x0 = std::clamp(std::min(ax, bx), 0, w - 1) / BLOCK, x1 = std::clamp(std::max(ax, bx), 0, w - 1) / BLOCK;
-                int y0 = std::clamp(std::min(ay, by), 0, h - 1) / BLOCK, y1 = std::clamp(std::max(ay, by), 0, h - 1) / BLOCK;
+                // With smoothing a sub-pixel can belong to a neighbouring pixel: widen by one.
+                int x0 = std::clamp(std::min(ax, bx) - pad, 0, w - 1) / BLOCK, x1 = std::clamp(std::max(ax, bx) + pad, 0, w - 1) / BLOCK;
+                int y0 = std::clamp(std::min(ay, by) - pad, 0, h - 1) / BLOCK, y1 = std::clamp(std::max(ay, by) + pad, 0, h - 1) / BLOCK;
                 float zTop = 0;
                 for (int by2 = y0; by2 <= y1; by2++)
                     for (int bx2 = x0; bx2 <= x1; bx2++) zTop = std::max(zTop, blockMax[by2 * bw + bx2]);
                 float z = zTop;
 
                 for (;;) {
-                    int cx = int(u - z * kx) - BIAS, cy = int(v - z * ky) - BIAS;
-                    if (cx >= 0 && cy >= 0 && cx < w && cy < h) {
-                        int ci = cy * w + cx;
+                    int ci = -1, hi = 0, cx = 0, cy = 0;
+                    if (smooth) {
+                        // Which column owns this output-size sub-pixel after smoothing.
+                        int hx = int((u - z * kx) * F) - BIAS * F, hy = int((v - z * ky) * F) - BIAS * F;
+                        if (hx >= 0 && hy >= 0 && hx < ow && hy < oh) {
+                            hi = hy * ow + hx;
+                            ci = owner[hi];
+                            cx = ci % w;
+                            cy = ci / w;
+                        }
+                    } else {
+                        cx = int(u - z * kx) - BIAS;
+                        cy = int(v - z * ky) - BIAS;
+                        if (cx >= 0 && cy >= 0 && cx < w && cy < h) ci = cy * w + cx;
+                    }
+                    if (ci >= 0) {
                         const Cell& c = cells[ci];
                         if (z <= c.top && z >= c.bot) {
                             if (prev < 0 || prev == ci) {
-                                res = c.lit == 1.0f ? c.color : shade(c.color, c.lit);
+                                uint32_t col = c.color;
+                                if (smooth && !(c.top == 0 && c.color == p.backWall)) col = smoothColor[hi];
+                                res = c.lit == 1.0f ? col : shade(col, c.lit);
                             } else {
                                 int px = prev % w, py = prev / w;
                                 float f;

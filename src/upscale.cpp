@@ -64,15 +64,17 @@ inline uint32_t mix(uint32_t a, uint32_t b, unsigned t) {
 
 }  // namespace
 
-void scale(const uint32_t* src, int w, int h, uint32_t* dst) {
+void scale(const uint32_t* src, int w, int h, uint32_t* dst, int32_t* owner) {
     if (!tablesReady) buildTables();
     const int dw = w * F;
 
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
             uint32_t e = src[y * w + x];
+            const int32_t self = y * w + x;
             int shape[4];
             uint32_t col[4];
+            int32_t colOwner[4];
             bool any = false;
 
             // Corners: 0 = bottom-right, 1 = bottom-left, 2 = top-right, 3 = top-left.
@@ -105,25 +107,35 @@ void scale(const uint32_t* src, int w, int h, uint32_t* dst) {
                 bool steep = px(1, -1) == f;      // the edge carries on vertically
                 shape[c] = shallow && steep ? CORNER : shallow ? SHALLOW : steep ? STEEP : DIAG;
                 col[c] = f;
+                int fx = x + dx;
+                colOwner[c] = y * w + (fx < 0 ? 0 : fx >= w ? w - 1 : fx);
                 any = true;
             }
 
-            uint32_t* out = dst + (y * F) * dw + x * F;
+            const int base = (y * F) * dw + x * F;
+            uint32_t* out = dst + base;
             if (!any) {
                 for (int py = 0; py < F; py++)
                     for (int qx = 0; qx < F; qx++) out[py * dw + qx] = e;
+                if (owner)
+                    for (int py = 0; py < F; py++)
+                        for (int qx = 0; qx < F; qx++) owner[base + py * dw + qx] = self;
                 continue;
             }
             for (int py = 0; py < F; py++)
                 for (int qx = 0; qx < F; qx++) {
                     uint32_t p = e;
+                    int32_t who = self;
                     for (int c = 0; c < 4; c++) {
                         if (shape[c] == NONE) continue;
                         int tx = (c & 1) ? F - 1 - qx : qx;
                         int ty = (c & 2) ? F - 1 - py : py;
-                        p = mix(p, col[c], cover[shape[c]][ty * F + tx]);
+                        uint8_t t = cover[shape[c]][ty * F + tx];
+                        p = mix(p, col[c], t);
+                        if (t >= 128) who = colOwner[c];
                     }
                     out[py * dw + qx] = p;
+                    if (owner) owner[base + py * dw + qx] = who;
                 }
         }
 }
