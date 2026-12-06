@@ -225,6 +225,7 @@ int main(int argc, char** argv) {
     int shot3dCamera = 0;
     bool shot3dSharp = false;
     bool traceBios = false;
+    bool perfLog = false;
     long traceCount = 0;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -240,6 +241,7 @@ int main(int argc, char** argv) {
         else if (a == "--shot-every") shotEvery = std::atoi(next().c_str());
         else if (a == "--input") script = next();
         else if (a == "--trace-bios") traceBios = true;
+        else if (a == "--perf") perfLog = true;
         else if (a == "--trace") traceCount = std::atol(next().c_str());
         else if (a == "--sprite-limit") cfg.spriteLimit = true;
         else romArg = a;
@@ -437,7 +439,18 @@ int main(int argc, char** argv) {
     Uint64 perfFreq = SDL_GetPerformanceFrequency();
     Uint64 nextFrame = SDL_GetPerformanceCounter();
 
+    // --perf: every 2 seconds, append average time per phase to perf.log.
+    std::ofstream perfOut;
+    if (perfLog) perfOut.open(dir + "perf.log", std::ios::app);
+    double perfAcc[4] = {0, 0, 0, 0};
+    int perfLoops = 0, perfEmuFrames = 0, perfHitches = 0;
+    double perfWorst = 0, perfWorstRender = 0;
+    Uint64 perfPrevLoop = 0;
+    Uint64 perfStart = SDL_GetPerformanceCounter();
+    auto msSince = [&](Uint64 t) { return double(SDL_GetPerformanceCounter() - t) * 1000.0 / double(perfFreq); };
+
     while (running) {
+        Uint64 tLoop = SDL_GetPerformanceCounter();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             switch (ev.type) {
@@ -572,6 +585,7 @@ int main(int argc, char** argv) {
                 menu.frame(msx);
                 msx.runFrame();
                 frame++;
+                perfEmuFrames++;
                 if (audio && !fast && !msx.psg.samples.empty())
                     SDL_QueueAudio(audio, msx.psg.samples.data(), Uint32(msx.psg.samples.size() * sizeof(float)));
                 msx.psg.samples.clear();
@@ -579,6 +593,7 @@ int main(int argc, char** argv) {
         }
 
         // ---- present
+        Uint64 tRender = SDL_GetPerformanceCounter();
         menu.render(msx.vdp.fb, disp);
         bool relief = view3d && texHD && !menu.visible;   // the menu is drawn flat
         bool hd = relief || filterIdx == FILTER_HD;
@@ -630,21 +645,72 @@ int main(int argc, char** argv) {
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
             SDL_RenderFillRect(ren, &dst);
         }
+        Uint64 tPresent = SDL_GetPerformanceCounter();
         SDL_RenderPresent(ren);
+        Uint64 tPace = SDL_GetPerformanceCounter();
         if (!osd.empty() && SDL_GetTicks() > osdUntil) { osd.clear(); SDL_SetWindowTitle(win, "H.E.R.O."); }
 
         // ---- pacing: audio-driven when possible, otherwise timer-driven
+        // Frames are timed by the high-resolution clock at the MSX rate, so they
+        // come out evenly spaced. The audio queue only nudges that rate (at most
+        // 1%) to keep about 3 frames of sound buffered. (Waiting on the audio
+        // queue directly made frames uneven: the sound card drains it in
+        // ~12 ms chunks.)
         if (fast) {
             nextFrame = SDL_GetPerformanceCounter();
-        } else if (audio && !paused) {
-            const Uint32 target = Uint32(have.freq * sizeof(float) * 3 / 60);  // ~3 frames buffered
-            while (SDL_GetQueuedAudioSize(audio) > target) SDL_Delay(1);
-            if (SDL_GetQueuedAudioSize(audio) == 0) nextFrame = SDL_GetPerformanceCounter();
         } else {
-            nextFrame += Uint64(frameMs * perfFreq / 1000.0);
+            double interval = frameMs;
+            bool catchUp = false;
+            if (audio && !paused) {
+                double bytesPerFrame = have.freq * sizeof(float) / 59.922;
+                double queued = SDL_GetQueuedAudioSize(audio) / bytesPerFrame;
+                interval *= 1.0 + std::clamp(0.004 * (queued - 3.0), -0.01, 0.01);
+                catchUp = queued < 1.0;   // nearly empty (start-up, or after a stall): refill now
+            }
+            nextFrame += Uint64(interval * perfFreq / 1000.0);
             Uint64 now = SDL_GetPerformanceCounter();
-            if (nextFrame > now) SDL_Delay(Uint32((nextFrame - now) * 1000 / perfFreq));
-            else nextFrame = now;
+            if (catchUp || now > nextFrame + Uint64(2 * frameMs * perfFreq / 1000.0)) {
+                nextFrame = now;   // don't try to make up for a long stall
+            } else {
+                // Sleep most of the wait, then spin the last ~1.5 ms for precision.
+                for (;;) {
+                    now = SDL_GetPerformanceCounter();
+                    if (now >= nextFrame) break;
+                    double ms = double(nextFrame - now) * 1000.0 / double(perfFreq);
+                    if (ms > 2.0) SDL_Delay(Uint32(ms - 1.5));
+                    else SDL_Delay(0);
+                }
+            }
+        }
+
+        if (perfOut) {
+            perfAcc[0] += double(tRender - tLoop) * 1000.0 / double(perfFreq);     // events + emulation
+            perfAcc[1] += double(tPresent - tRender) * 1000.0 / double(perfFreq);  // upscale / 2.5D / upload
+            perfAcc[2] += double(tPace - tPresent) * 1000.0 / double(perfFreq);    // present (vsync wait)
+            perfAcc[3] += msSince(tPace);                                           // audio pacing wait
+            if (perfPrevLoop) {
+                double gap = double(tLoop - perfPrevLoop) * 1000.0 / double(perfFreq);   // time between frame starts
+                perfWorst = std::max(perfWorst, gap);
+                if (gap > 25.0) perfHitches++;
+            }
+            perfPrevLoop = tLoop;
+            perfWorstRender = std::max(perfWorstRender, double(tPresent - tRender) * 1000.0 / double(perfFreq));
+            perfLoops++;
+            double elapsed = msSince(perfStart);
+            if (elapsed >= 2000.0) {
+                char line[256];
+                std::snprintf(line, sizeof(line),
+                              "%s fps=%.1f emu=%.1f/s | emulate %.2f  render %.2f (worst %.1f)  present %.2f  pace %.2f ms | worst gap %.1f ms, hitches>25ms %d | audio %u bytes\n",
+                              relief ? (filterIdx == FILTER_HD ? "2.5D+hd" : "2.5D") : filters[filterIdx],
+                              perfLoops * 1000.0 / elapsed, perfEmuFrames * 1000.0 / elapsed, perfAcc[0] / perfLoops,
+                              perfAcc[1] / perfLoops, perfWorstRender, perfAcc[2] / perfLoops, perfAcc[3] / perfLoops, perfWorst, perfHitches,
+                              audio ? SDL_GetQueuedAudioSize(audio) : 0u);
+                perfOut << line << std::flush;
+                perfAcc[0] = perfAcc[1] = perfAcc[2] = perfAcc[3] = 0;
+                perfLoops = perfEmuFrames = perfHitches = 0;
+                perfWorst = perfWorstRender = 0;
+                perfStart = SDL_GetPerformanceCounter();
+            }
         }
     }
 

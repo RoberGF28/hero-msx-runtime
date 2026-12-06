@@ -83,6 +83,7 @@ No ROM is included in this repository; supply your own.
 
     hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp] [--3d-shot out.bmp --3d-camera 0-4 [--3d-sharp]]
              [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N]
+    hero.exe --perf        (windowed; logs frame timings to perf.log every 2 s)
 
 ## Source layout
 
