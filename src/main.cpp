@@ -13,6 +13,7 @@
 #include <cmath>
 #include "msx.h"
 #include "menu.h"
+#include "upscale.h"
 
 // ------------------------------------------------------------------ MSX keys
 
@@ -69,7 +70,7 @@ struct Config {
     std::string rom;
     int scale = 3;
     bool fullscreen = false;
-    std::string filter = "scanlines";   // sharp | smooth | scanlines | crt
+    std::string filter = "scanlines";   // sharp | smooth | scanlines | crt | hd
     bool integerScale = true;
     bool aspect43 = false;
     bool spriteLimit = false;           // false = no sprite dropout / flicker
@@ -125,7 +126,7 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "# Window scale factor (window mode)\n"
          "scale = " << c.scale << "\n"
          "fullscreen = " << (c.fullscreen ? 1 : 0) << "\n"
-         "# sharp | smooth | scanlines | crt\n"
+         "# sharp | smooth | scanlines | crt | hd (edge-smoothing upscaler)\n"
          "filter = " << c.filter << "\n"
          "integer_scale = " << (c.integerScale ? 1 : 0) << "\n"
          "# 1 = stretch to 4:3 like a TV, 0 = square pixels\n"
@@ -153,9 +154,8 @@ static std::string baseDir() {
 
 static bool fileExists(const std::string& p) { std::ifstream f(p, std::ios::binary); return bool(f); }
 
-static bool saveBMP(const uint32_t* pixels, const std::string& path) {
-    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom((void*)pixels, VDP::FB_W, VDP::FB_H, 32, VDP::FB_W * 4,
-                                                        SDL_PIXELFORMAT_ARGB8888);
+static bool saveBMP(const uint32_t* pixels, const std::string& path, int w = VDP::FB_W, int h = VDP::FB_H) {
+    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom((void*)pixels, w, h, 32, w * 4, SDL_PIXELFORMAT_ARGB8888);
     if (!s) return false;
     bool ok = SDL_SaveBMP(s, path.c_str()) == 0;
     SDL_FreeSurface(s);
@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
     loadConfig(cfgPath, cfg);
 
     int headlessFrames = 0, shotEvery = 0;
-    std::string shotPath, script, romArg, wavPath, ramPath;
+    std::string shotPath, hdShotPath, script, romArg, wavPath, ramPath;
     bool traceBios = false;
     long traceCount = 0;
     for (int i = 1; i < argc; i++) {
@@ -201,6 +201,7 @@ int main(int argc, char** argv) {
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
         if (a == "--headless") headlessFrames = std::atoi(next().c_str());
         else if (a == "--shot") shotPath = next();
+        else if (a == "--hd-shot") hdShotPath = next();
         else if (a == "--wav") wavPath = next();
         else if (a == "--dumpram") ramPath = next();
         else if (a == "--shot-every") shotEvery = std::atoi(next().c_str());
@@ -269,6 +270,14 @@ int main(int argc, char** argv) {
         }
         menu.render(msx.vdp.fb, disp);
         if (!shotPath.empty() && !shotEvery) saveBMP(disp, shotPath);
+        if (!hdShotPath.empty()) {
+            std::vector<uint32_t> hd(size_t(VDP::FB_W) * VDP::FB_H * upscale::FACTOR * upscale::FACTOR);
+            Uint64 t0 = SDL_GetPerformanceCounter();
+            upscale::scale(disp, VDP::FB_W, VDP::FB_H, hd.data());
+            double ms = double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency());
+            std::printf("hd upscale: %.2f ms\n", ms);
+            saveBMP(hd.data(), hdShotPath, VDP::FB_W * upscale::FACTOR, VDP::FB_H * upscale::FACTOR);
+        }
         if (!ramPath.empty()) { std::ofstream r(ramPath, std::ios::binary); r.write((const char*)msx.ramData() + 0xC000, 0x2000); }
         if (!wavPath.empty()) {
             std::ofstream w(wavPath, std::ios::binary);
@@ -306,6 +315,10 @@ int main(int argc, char** argv) {
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
     SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, VDP::FB_W, VDP::FB_H);
+    const int HD_W = VDP::FB_W * upscale::FACTOR, HD_H = VDP::FB_H * upscale::FACTOR;
+    SDL_Texture* texHD = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, HD_W, HD_H);
+    if (texHD) SDL_SetTextureScaleMode(texHD, SDL_ScaleModeLinear);
+    std::vector<uint32_t> hdBuf(size_t(HD_W) * HD_H);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
 
     SDL_AudioSpec want{}, have{};
@@ -320,9 +333,11 @@ int main(int argc, char** argv) {
     for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
         if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
 
-    const char* filters[] = {"sharp", "smooth", "scanlines", "crt"};
+    const char* filters[] = {"sharp", "smooth", "scanlines", "crt", "hd"};
+    const int FILTERS = 5, FILTER_HD = 4;
     int filterIdx = 2;
-    for (int i = 0; i < 4; i++) if (cfg.filter == filters[i]) filterIdx = i;
+    for (int i = 0; i < FILTERS; i++) if (cfg.filter == filters[i]) filterIdx = i;
+    if (filterIdx == FILTER_HD && !texHD) filterIdx = 2;
 
     std::string statePath = dir + "hero.state";
     std::string osd;
@@ -383,7 +398,7 @@ int main(int argc, char** argv) {
                         notify(msx.vdp.spriteLimit ? "Sprite limit ON (original flicker)" : "Sprite limit OFF (no flicker)");
                         continue;
                     }
-                    if (sc == SDL_SCANCODE_F10) { filterIdx = (filterIdx + 1) % 4; notify(std::string("Filter: ") + filters[filterIdx]); continue; }
+                    if (sc == SDL_SCANCODE_F10) { filterIdx = (filterIdx + 1) % FILTERS; if (filterIdx == FILTER_HD && !texHD) filterIdx = 0; notify(std::string("Filter: ") + filters[filterIdx]); continue; }
                     if (sc == SDL_SCANCODE_F12) {
                         char name[64];
                         std::snprintf(name, sizeof(name), "screenshot_%05d.bmp", frame);
@@ -489,9 +504,15 @@ int main(int argc, char** argv) {
 
         // ---- present
         menu.render(msx.vdp.fb, disp);
-        SDL_UpdateTexture(tex, nullptr, disp, VDP::FB_W * 4);
-        bool smooth = filterIdx == 1 || filterIdx == 3;
-        SDL_SetTextureScaleMode(tex, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+        bool hd = filterIdx == FILTER_HD;
+        if (hd) {
+            upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());
+            SDL_UpdateTexture(texHD, nullptr, hdBuf.data(), HD_W * 4);
+        } else {
+            SDL_UpdateTexture(tex, nullptr, disp, VDP::FB_W * 4);
+            bool smooth = filterIdx == 1 || filterIdx == 3;
+            SDL_SetTextureScaleMode(tex, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+        }
         int ww, wh;
         SDL_GetRendererOutputSize(ren, &ww, &wh);
         double srcW = cfg.aspect43 ? VDP::FB_H * 4.0 / 3.0 : VDP::FB_W, srcH = VDP::FB_H;
@@ -504,8 +525,8 @@ int main(int argc, char** argv) {
         dst.y = (wh - dst.h) / 2;
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, nullptr, &dst);
-        if (filterIdx >= 2) {
+        SDL_RenderCopy(ren, hd ? texHD : tex, nullptr, &dst);
+        if (filterIdx == 2 || filterIdx == 3) {
             // Darken the lower part of every source line to imitate CRT scanlines.
             double lineH = double(dst.h) / VDP::FB_H;
             if (lineH >= 2.0) {
@@ -543,6 +564,7 @@ int main(int argc, char** argv) {
     if (pad) SDL_GameControllerClose(pad);
     if (audio) SDL_CloseAudioDevice(audio);
     SDL_DestroyTexture(tex);
+    if (texHD) SDL_DestroyTexture(texHD);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

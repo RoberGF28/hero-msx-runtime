@@ -38,11 +38,15 @@ Esc, Enter, Shift, Ctrl...).
 | F6 / F7     | Save / load state (`hero.state`)                     |
 | F8          | Reset                                                |
 | F9          | Toggle the original 4-sprites-per-line limit         |
-| F10         | Cycle filter: sharp, smooth, scanlines, crt          |
+| F10         | Cycle filter: sharp, smooth, scanlines, crt, hd      |
 | F11, Alt+Enter | Fullscreen                                        |
 | F12         | Screenshot (BMP)                                     |
 | Tab (hold), RB | Fast forward                                      |
 | Pause       | Pause emulation                                      |
+
+The `hd` filter scales the picture 4x with an edge-smoothing pixel-art
+upscaler: diagonal staircases become smooth, anti-aliased edges, while straight
+edges, rectangle corners and single dots stay crisp.
 
 ## Settings (`hero.ini`)
 
@@ -60,7 +64,7 @@ No ROM is included in this repository; supply your own.
 
 ## Debug options
 
-    hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix]
+    hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp]
              [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N]
 
 ## Source layout
@@ -70,3 +74,4 @@ No ROM is included in this repository; supply your own.
 - `src/psg.*` – AY-3-8910 sound chip
 - `src/msx.*` – machine: slots, RAM, keyboard PPI, replacement BIOS, save states
 - `src/main.cpp` – SDL2 front-end: window, filters, audio, input, config
+- `src/upscale.cpp` – edge-smoothing 4x upscaler used by the `hd` filter
