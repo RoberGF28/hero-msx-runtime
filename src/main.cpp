@@ -15,6 +15,8 @@
 #include "menu.h"
 #include "upscale.h"
 #include "view25d.h"
+#include "fx.h"
+#include "audiofx.h"
 
 // ------------------------------------------------------------------ MSX keys
 
@@ -85,6 +87,11 @@ struct Config {
     int view3dCamera = 0;               // index into view25d::CAMERAS (F4); 0 = above-left
     float view3dDepth = 6.0f;           // wall height in pixels
     bool view3dShadows = true;
+    // Modern effects (toggle all with F3)
+    bool lighting = true;               // red rock glow, hero lamp, bloom (hd / 2.5D)
+    bool livingCamera = true;           // 2.5D camera eases towards the hero
+    bool reverb = true;                 // stereo cave reverb
+    int reverbAmount = 22;              // 0..100
 };
 
 static std::string trim(const std::string& s) {
@@ -123,6 +130,10 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "view_3d_camera") c.view3dCamera = std::clamp(std::atoi(v.c_str()), 0, view25d::CAMERA_PRESETS - 1);
         else if (k == "view_3d_depth") c.view3dDepth = std::clamp(float(std::atof(v.c_str())), 1.0f, 16.0f);
         else if (k == "view_3d_shadows") c.view3dShadows = b;
+        else if (k == "lighting") c.lighting = b;
+        else if (k == "living_camera") c.livingCamera = b;
+        else if (k == "reverb") c.reverb = b;
+        else if (k == "reverb_amount") c.reverbAmount = std::clamp(std::atoi(v.c_str()), 0, 100);
     }
 }
 
@@ -155,8 +166,46 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "view_3d_camera = " << c.view3dCamera << "\n"
          "# Wall height in pixels (1..16)\n"
          "view_3d_depth = " << c.view3dDepth << "\n"
-         "view_3d_shadows = " << (c.view3dShadows ? 1 : 0) << "\n";
+         "view_3d_shadows = " << (c.view3dShadows ? 1 : 0) << "\n"
+         "# Modern effects (F3 toggles them all): lighting = red rock glow, hero lamp and bloom\n"
+         "# (hd filter and 2.5D view); living_camera = 2.5D camera follows the hero; reverb = stereo cave reverb\n"
+         "lighting = " << (c.lighting ? 1 : 0) << "\n"
+         "living_camera = " << (c.livingCamera ? 1 : 0) << "\n"
+         "reverb = " << (c.reverb ? 1 : 0) << "\n"
+         "# Reverb level 0..100\n"
+         "reverb_amount = " << c.reverbAmount << "\n";
 }
+
+// The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
+static fx::Hero findHero(const MSX& msx) {
+    fx::Hero h;
+    uint16_t sat = uint16_t(msx.vdp.s.reg[5] << 7);
+    int y = msx.vdp.peekVram(uint16_t(sat + 8 * 4)), x = msx.vdp.peekVram(uint16_t(sat + 8 * 4 + 1));
+    if (y >= 0xC0 && y != 0xFF) return h;   // parked off screen (0xFF means one line above the top)
+    if (y == 0xFF) y = -1;
+    h.visible = true;
+    h.x = float(VDP::BORDER_X + x + 8);
+    h.y = float(VDP::BORDER_Y + y + 1 + 16);
+    return h;
+}
+
+// Living camera: ease the 2.5D camera so the viewpoint drifts with the hero.
+struct LivingCamera {
+    float kx = 0, ky = 0;
+    bool primed = false;
+    void update(const fx::Hero& hero, float baseKx, float baseKy) {
+        float tx = baseKx, ty = baseKy;
+        if (hero.visible) {
+            float dx = std::clamp((hero.x - VDP::FB_W * 0.5f) / (VDP::FB_W * 0.5f), -1.0f, 1.0f);
+            float dy = std::clamp((hero.y - 75.0f) / 67.0f, -1.0f, 1.0f);   // play area is rows 8..141
+            tx = baseKx - 0.10f * dx;   // hero on the right: see more of the right-hand faces
+            ty = std::max(0.05f, baseKy - 0.08f * dy);
+        }
+        if (!primed) { kx = tx; ky = ty; primed = true; }
+        kx += (tx - kx) * 0.05f;   // about a third of a second to settle
+        ky += (ty - ky) * 0.05f;
+    }
+};
 
 static view25d::Params view3dParams(const Config& c, int camera) {
     view25d::Params p;
@@ -226,6 +275,7 @@ int main(int argc, char** argv) {
     bool shot3dSharp = false;
     bool traceBios = false;
     bool perfLog = false;
+    bool dumpSprites = false;
     long traceCount = 0;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -242,6 +292,7 @@ int main(int argc, char** argv) {
         else if (a == "--input") script = next();
         else if (a == "--trace-bios") traceBios = true;
         else if (a == "--perf") perfLog = true;
+        else if (a == "--dump-sprites") dumpSprites = true;
         else if (a == "--trace") traceCount = std::atol(next().c_str());
         else if (a == "--sprite-limit") cfg.spriteLimit = true;
         else romArg = a;
@@ -289,12 +340,15 @@ int main(int argc, char** argv) {
     // ---------------- headless test mode
     if (headlessFrames > 0) {
         SDL_Init(0);
-        std::vector<float> audioOut;
+        std::vector<float> audioOut;   // interleaved stereo
+        AudioFX headlessFx;
+        headlessFx.enabled = cfg.reverb;
+        headlessFx.amount = cfg.reverbAmount / 100.0f;
         for (int f = 0; f < headlessFrames; f++) {
             applyScript(f);
             menu.frame(msx);
             msx.runFrame();
-            if (!wavPath.empty()) audioOut.insert(audioOut.end(), msx.psg.samples.begin(), msx.psg.samples.end());
+            if (!wavPath.empty()) headlessFx.process(msx.psg.samples.data(), int(msx.psg.samples.size()), audioOut);
             msx.psg.samples.clear();
             if (shotEvery && !shotPath.empty() && f % shotEvery == shotEvery - 1) {
                 char buf[512];
@@ -311,6 +365,11 @@ int main(int argc, char** argv) {
             upscale::scale(disp, VDP::FB_W, VDP::FB_H, hd.data());
             double ms = double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency());
             std::printf("hd upscale: %.2f ms\n", ms);
+            if (cfg.lighting) {
+                fx::Settings fs;
+                fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, findHero(msx), fs);
+                fx::apply(hd.data(), upscale::FACTOR);
+            }
             saveBMP(hd.data(), hdShotPath, VDP::FB_W * upscale::FACTOR, VDP::FB_H * upscale::FACTOR);
         }
         if (!shot3dPath.empty()) {
@@ -334,13 +393,41 @@ int main(int argc, char** argv) {
             double ms = double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency()) / RUNS;
             std::printf("2.5D render (%s, %s): %.2f ms\n", view25d::CAMERAS[shot3dCamera].name,
                         smooth ? "hd" : "sharp", ms);
+            if (cfg.lighting) {
+                fx::Settings fs;
+                fx::Hero hero = findHero(msx);
+                std::vector<uint32_t> scratch(img.size());
+                double msBuild = 0, msApply = 0;
+                for (int r = 0; r < RUNS; r++) {
+                    std::copy(img.begin(), img.end(), scratch.begin());
+                    t0 = SDL_GetPerformanceCounter();
+                    fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fs);
+                    Uint64 t1 = SDL_GetPerformanceCounter();
+                    fx::apply(scratch.data(), F);
+                    Uint64 t2 = SDL_GetPerformanceCounter();
+                    msBuild += double(t1 - t0) * 1000.0 / double(SDL_GetPerformanceFrequency()) / RUNS;
+                    msApply += double(t2 - t1) * 1000.0 / double(SDL_GetPerformanceFrequency()) / RUNS;
+                }
+                img = scratch;
+                std::printf("lighting: build %.2f ms, apply %.2f ms (hero %s at %.0f,%.0f)\n", msBuild, msApply,
+                            hero.visible ? "visible" : "hidden", hero.x, hero.y);
+            }
             saveBMP(img.data(), shot3dPath, VDP::FB_W * F, VDP::FB_H * F);
         }
         if (!ramPath.empty()) { std::ofstream r(ramPath, std::ios::binary); r.write((const char*)msx.ramData() + 0xC000, 0x2000); }
+        if (dumpSprites) {
+            uint16_t sat = uint16_t(msx.vdp.s.reg[5] << 7);
+            for (int n = 0; n < 32; n++) {
+                uint8_t y = msx.vdp.peekVram(uint16_t(sat + n * 4)), x = msx.vdp.peekVram(uint16_t(sat + n * 4 + 1));
+                uint8_t pat = msx.vdp.peekVram(uint16_t(sat + n * 4 + 2)), col = msx.vdp.peekVram(uint16_t(sat + n * 4 + 3));
+                if (y == 0xD0) { std::printf("sprite %d: end\n", n); break; }
+                std::printf("sprite %2d: x=%3d y=%3d pattern=%3d color=%2d\n", n, x, y, pat, col & 15);
+            }
+        }
         if (!wavPath.empty()) {
             std::ofstream w(wavPath, std::ios::binary);
-            uint32_t n = uint32_t(audioOut.size()), dataBytes = n * 2, rate = 44100, byteRate = rate * 2;
-            uint16_t fmt = 1, ch = 1, align = 2, bits = 16;
+            uint32_t n = uint32_t(audioOut.size()), dataBytes = n * 2, rate = 44100, byteRate = rate * 4;
+            uint16_t fmt = 1, ch = 2, align = 4, bits = 16;
             uint32_t riff = 36 + dataBytes, fmtLen = 16;
             w.write("RIFF", 4); w.write((char*)&riff, 4); w.write("WAVEfmt ", 8); w.write((char*)&fmtLen, 4);
             w.write((char*)&fmt, 2); w.write((char*)&ch, 2); w.write((char*)&rate, 4); w.write((char*)&byteRate, 4);
@@ -376,6 +463,16 @@ int main(int argc, char** argv) {
     const int HD_W = VDP::FB_W * upscale::FACTOR, HD_H = VDP::FB_H * upscale::FACTOR;
     SDL_Texture* texHD = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, HD_W, HD_H);
     if (texHD) SDL_SetTextureScaleMode(texHD, SDL_ScaleModeLinear);
+    // Lighting maps, stretched over the picture with multiply and add blending.
+    SDL_Texture* texMul = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, VDP::FB_W, VDP::FB_H);
+    SDL_Texture* texAdd = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, VDP::FB_W, VDP::FB_H);
+    bool lightingOk = texMul && texAdd &&
+                      SDL_SetTextureBlendMode(texMul, SDL_BLENDMODE_MOD) == 0 &&
+                      SDL_SetTextureBlendMode(texAdd, SDL_BLENDMODE_ADD) == 0;
+    if (lightingOk) {
+        SDL_SetTextureScaleMode(texMul, SDL_ScaleModeLinear);
+        SDL_SetTextureScaleMode(texAdd, SDL_ScaleModeLinear);
+    }
     std::vector<uint32_t> hdBuf(size_t(HD_W) * HD_H);
     std::vector<uint32_t> smoothBuf(size_t(HD_W) * HD_H);   // hd colours feeding the 2.5D view
     std::vector<int32_t> ownerBuf(size_t(HD_W) * HD_H);
@@ -384,10 +481,14 @@ int main(int argc, char** argv) {
     SDL_AudioSpec want{}, have{};
     want.freq = 44100;
     want.format = AUDIO_F32SYS;
-    want.channels = 1;
+    want.channels = 2;
     want.samples = 512;
-    SDL_AudioDeviceID audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+    SDL_AudioDeviceID audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);   // SDL converts if needed
     if (audio) SDL_PauseAudioDevice(audio, 0);
+    AudioFX audioFx(want.freq);
+    audioFx.enabled = cfg.reverb;
+    audioFx.amount = cfg.reverbAmount / 100.0f;
+    std::vector<float> stereo;
 
     SDL_GameController* pad = nullptr;
     for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
@@ -432,6 +533,9 @@ int main(int argc, char** argv) {
     bool view3d = cfg.view3d && texHD;
     int camera = cfg.view3dCamera;
     view25d::Params viewParams = view3dParams(cfg, camera);
+    bool modernFx = cfg.lighting || cfg.livingCamera || cfg.reverb;   // F3 toggles all of them
+    LivingCamera livingCam;
+    fx::Settings fxSettings;
 
     bool running = true, paused = false, fast = false;
     int frame = 0;
@@ -474,6 +578,15 @@ int main(int argc, char** argv) {
                         view3d = !view3d;
                         notify(view3d ? std::string("2.5D view on (camera: ") + view25d::CAMERAS[camera].name + ")"
                                       : "2.5D view off");
+                        continue;
+                    }
+                    if (sc == SDL_SCANCODE_F3) {
+                        if (!modernFx && !cfg.lighting && !cfg.livingCamera && !cfg.reverb)
+                            cfg.lighting = cfg.livingCamera = cfg.reverb = true;   // all were off in hero.ini
+                        modernFx = !modernFx;
+                        audioFx.enabled = modernFx && cfg.reverb;
+                        livingCam.primed = false;
+                        notify(modernFx ? "Modern effects on (lighting, living camera, reverb)" : "Modern effects off");
                         continue;
                     }
                     if (sc == SDL_SCANCODE_F4) {
@@ -586,8 +699,11 @@ int main(int argc, char** argv) {
                 msx.runFrame();
                 frame++;
                 perfEmuFrames++;
-                if (audio && !fast && !msx.psg.samples.empty())
-                    SDL_QueueAudio(audio, msx.psg.samples.data(), Uint32(msx.psg.samples.size() * sizeof(float)));
+                if (audio && !fast && !msx.psg.samples.empty()) {
+                    stereo.clear();
+                    audioFx.process(msx.psg.samples.data(), int(msx.psg.samples.size()), stereo);
+                    SDL_QueueAudio(audio, stereo.data(), Uint32(stereo.size() * sizeof(float)));
+                }
                 msx.psg.samples.clear();
             }
         }
@@ -597,7 +713,15 @@ int main(int argc, char** argv) {
         menu.render(msx.vdp.fb, disp);
         bool relief = view3d && texHD && !menu.visible;   // the menu is drawn flat
         bool hd = relief || filterIdx == FILTER_HD;
+        fx::Hero hero = findHero(msx);
         if (relief) {
+            viewParams.kx = view25d::CAMERAS[camera].kx;
+            viewParams.ky = view25d::CAMERAS[camera].ky;
+            if (modernFx && cfg.livingCamera) {
+                if (!paused) livingCam.update(hero, viewParams.kx, viewParams.ky);
+                viewParams.kx = livingCam.kx;
+                viewParams.ky = livingCam.ky;
+            }
             if (filterIdx == FILTER_HD) {
                 // Smooth the outlines first; the relief then follows the smoothed edges.
                 upscale::scale(disp, VDP::FB_W, VDP::FB_H, smoothBuf.data(), ownerBuf.data());
@@ -606,9 +730,16 @@ int main(int argc, char** argv) {
             } else {
                 view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hdBuf.data(), viewParams);
             }
-            SDL_UpdateTexture(texHD, nullptr, hdBuf.data(), HD_W * 4);
         } else if (hd) {
             upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());
+        }
+        bool lit = hd && lightingOk && modernFx && cfg.lighting && !menu.visible;
+        if (lit) {
+            fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fxSettings);
+            SDL_UpdateTexture(texMul, nullptr, fx::mulMap(), VDP::FB_W * 4);
+            SDL_UpdateTexture(texAdd, nullptr, fx::addMap(), VDP::FB_W * 4);
+        }
+        if (hd) {
             SDL_UpdateTexture(texHD, nullptr, hdBuf.data(), HD_W * 4);
         } else {
             SDL_UpdateTexture(tex, nullptr, disp, VDP::FB_W * 4);
@@ -628,6 +759,10 @@ int main(int argc, char** argv) {
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, hd ? texHD : tex, nullptr, &dst);
+        if (lit) {
+            SDL_RenderCopy(ren, texMul, nullptr, &dst);
+            SDL_RenderCopy(ren, texAdd, nullptr, &dst);
+        }
         if (filterIdx == 2 || filterIdx == 3) {
             // Darken the lower part of every source line to imitate CRT scanlines.
             double lineH = double(dst.h) / VDP::FB_H;
@@ -662,7 +797,7 @@ int main(int argc, char** argv) {
             double interval = frameMs;
             bool catchUp = false;
             if (audio && !paused) {
-                double bytesPerFrame = have.freq * sizeof(float) / 59.922;
+                double bytesPerFrame = want.freq * 2 * sizeof(float) / 59.922;   // stereo floats as queued
                 double queued = SDL_GetQueuedAudioSize(audio) / bytesPerFrame;
                 interval *= 1.0 + std::clamp(0.004 * (queued - 3.0), -0.01, 0.01);
                 catchUp = queued < 1.0;   // nearly empty (start-up, or after a stall): refill now
@@ -718,6 +853,8 @@ int main(int argc, char** argv) {
     if (audio) SDL_CloseAudioDevice(audio);
     SDL_DestroyTexture(tex);
     if (texHD) SDL_DestroyTexture(texHD);
+    if (texMul) SDL_DestroyTexture(texMul);
+    if (texAdd) SDL_DestroyTexture(texAdd);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

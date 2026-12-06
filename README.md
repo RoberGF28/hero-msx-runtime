@@ -35,6 +35,7 @@ Esc, Enter, Shift, Ctrl...).
 
 | Key         | Function                                             |
 |-------------|------------------------------------------------------|
+| F3          | Modern effects on / off (lighting, living camera, reverb) |
 | F4          | 2.5D view: next camera angle (default: above-left)   |
 | F5          | 2.5D view on / off (on by default)                   |
 | F6 / F7     | Save / load state (`hero.state`)                     |
@@ -67,12 +68,26 @@ The filter still applies in 2.5D: with `hd` (the default) the relief follows
 the smoothed outlines and uses the smoothed colours; any other filter gives
 blocky, pixel-exact relief.
 
+## Modern effects (F3, on by default)
+
+- **Lighting**: red rock gives off a warm glow onto the cave around it, the
+  hero carries a soft lamp, and bright pixels bloom. Drawn on top of the hd
+  filter and the 2.5D view (the classic filters stay untouched), using GPU
+  blending.
+- **Living camera**: in 2.5D the camera angle eases towards the hero, so the
+  depth shifts as you fly around.
+- **Cave reverb**: the sound is now stereo, with a gentle low-pass that softens
+  the harsh square-wave edges and a cave-like reverb.
+
+F3 switches all three on or off together; each also has its own setting.
+
 ## Settings (`hero.ini`)
 
 Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `integer_scale`, `aspect_4_3`, `sprite_limit`, `volume`, `view_3d`,
 `view_3d_camera` (0-4), `view_3d_depth` (wall height in pixels, 1-16),
-`view_3d_shadows`, and gamepad button →
+`view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
+(0-100), and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -86,7 +101,7 @@ No ROM is included in this repository; supply your own.
 ## Debug options
 
     hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp] [--3d-shot out.bmp --3d-camera 0-4 [--3d-sharp]]
-             [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N]
+             [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N] [--dump-sprites]
     hero.exe --perf        (windowed; logs frame timings to perf.log every 2 s)
 
 ## Source layout
@@ -98,3 +113,5 @@ No ROM is included in this repository; supply your own.
 - `src/main.cpp` – SDL2 front-end: window, filters, audio, input, config
 - `src/upscale.cpp` – edge-smoothing 4x upscaler used by the `hd` filter
 - `src/view25d.cpp` – 2.5D relief view: height map, lighting, oblique ray casting
+- `src/fx.cpp` – lighting maps: red rock glow, hero lamp, bloom
+- `src/audiofx.cpp` – stereo cave reverb and low-pass
