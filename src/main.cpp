@@ -70,7 +70,7 @@ struct Config {
     std::string rom;
     int scale = 3;
     bool fullscreen = false;
-    std::string filter = "scanlines";   // sharp | smooth | scanlines | crt | hd
+    std::string filter = "hd";          // sharp | smooth | scanlines | crt | hd
     bool integerScale = true;
     bool aspect43 = false;
     bool spriteLimit = false;           // false = no sprite dropout / flicker
@@ -335,7 +335,7 @@ int main(int argc, char** argv) {
 
     const char* filters[] = {"sharp", "smooth", "scanlines", "crt", "hd"};
     const int FILTERS = 5, FILTER_HD = 4;
-    int filterIdx = 2;
+    int filterIdx = FILTER_HD;
     for (int i = 0; i < FILTERS; i++) if (cfg.filter == filters[i]) filterIdx = i;
     if (filterIdx == FILTER_HD && !texHD) filterIdx = 2;
 

@@ -14,7 +14,7 @@ Controls:   Arrow keys = move/fly    Space = fire    End = pause (MSX STOP)
 Gamepad:    D-pad/stick = move   A/Y = fire   Start = start game   Back = pause
 
 Hotkeys:    F6/F7 save/load state   F8 reset   F9 sprite flicker on/off
-            F10 filter   F11 or Alt+Enter fullscreen   F12 screenshot
+            F10 filter (hd default; "sharp" is the original look)   F11 or Alt+Enter fullscreen   F12 screenshot
             Tab (hold) fast forward   Pause = pause emulation
 
 Settings are stored in hero.ini (created on first run).

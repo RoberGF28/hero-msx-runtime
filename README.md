@@ -38,13 +38,13 @@ Esc, Enter, Shift, Ctrl...).
 | F6 / F7     | Save / load state (`hero.state`)                     |
 | F8          | Reset                                                |
 | F9          | Toggle the original 4-sprites-per-line limit         |
-| F10         | Cycle filter: sharp, smooth, scanlines, crt, hd      |
+| F10         | Cycle filter: hd (default), sharp, smooth, scanlines, crt |
 | F11, Alt+Enter | Fullscreen                                        |
 | F12         | Screenshot (BMP)                                     |
 | Tab (hold), RB | Fast forward                                      |
 | Pause       | Pause emulation                                      |
 
-The `hd` filter scales the picture 4x with an edge-smoothing pixel-art
+The `hd` filter (the default) scales the picture 4x with an edge-smoothing pixel-art
 upscaler: diagonal staircases become smooth, anti-aliased edges, while straight
 edges, rectangle corners and single dots stay crisp.
 
