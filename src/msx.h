@@ -33,6 +33,10 @@ public:
     const uint8_t* ramData() const { return ram; }
     bool saveState(const std::string& path);
     bool loadState(const std::string& path);
+    // In-memory snapshots (same layout as the files), used by rewind and save slots.
+    size_t stateSize() const;
+    void saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const uint8_t* data, size_t size);
 
     Z80 cpu;
     VDP vdp;

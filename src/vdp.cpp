@@ -66,6 +66,12 @@ void VDP::writeCtrl(uint8_t v) {
     }
 }
 
+void VDP::redraw() {
+    uint8_t status = s.status;
+    for (int y = 0; y < H; y++) renderLine(y);
+    s.status = status;
+}
+
 void VDP::scanline(int line) {
     if (line < H) renderLine(line);
     if (line == H) s.status |= 0x80;   // frame interrupt flag

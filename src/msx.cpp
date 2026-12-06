@@ -376,38 +376,52 @@ void MSX::runFrame() {
 
 static const char STATE_MAGIC[8] = {'H', 'E', 'R', 'O', 'S', 'T', '0', '1'};
 
+// Layout: magic, CPU, VDP, PSG, 64 KB RAM, primary slot register, PPI port C.
+size_t MSX::stateSize() const {
+    return 8 + sizeof(cpu.s) + sizeof(vdp.s) + sizeof(psg.s) + sizeof(ram) + 2;
+}
+
+void MSX::saveState(std::vector<uint8_t>& out) const {
+    out.resize(stateSize());
+    uint8_t* p = out.data();
+    auto put = [&](const void* src, size_t n) { std::memcpy(p, src, n); p += n; };
+    put(STATE_MAGIC, 8);
+    put(&cpu.s, sizeof(cpu.s));
+    put(&vdp.s, sizeof(vdp.s));
+    put(&psg.s, sizeof(psg.s));
+    put(ram, sizeof(ram));
+    put(&primarySlot, 1);
+    put(&ppiC, 1);
+}
+
+bool MSX::loadState(const uint8_t* data, size_t size) {
+    if (size < stateSize() || std::memcmp(data, STATE_MAGIC, 8) != 0) return false;
+    const uint8_t* p = data + 8;
+    auto get = [&](void* dst, size_t n) { std::memcpy(dst, p, n); p += n; };
+    get(&cpu.s, sizeof(cpu.s));
+    get(&vdp.s, sizeof(vdp.s));
+    get(&psg.s, sizeof(psg.s));
+    get(ram, sizeof(ram));
+    get(&primarySlot, 1);
+    get(&ppiC, 1);
+    psg.samples.clear();
+    return true;
+}
+
 bool MSX::saveState(const std::string& path) {
+    std::vector<uint8_t> buf;
+    saveState(buf);
     std::ofstream f(path, std::ios::binary);
     if (!f) return false;
-    f.write(STATE_MAGIC, 8);
-    f.write(reinterpret_cast<const char*>(&cpu.s), sizeof(cpu.s));
-    f.write(reinterpret_cast<const char*>(&vdp.s), sizeof(vdp.s));
-    f.write(reinterpret_cast<const char*>(&psg.s), sizeof(psg.s));
-    f.write(reinterpret_cast<const char*>(ram), sizeof(ram));
-    f.write(reinterpret_cast<const char*>(&primarySlot), 1);
-    f.write(reinterpret_cast<const char*>(&ppiC), 1);
+    f.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(buf.size()));
     return bool(f);
 }
 
 bool MSX::loadState(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
-    char magic[8];
-    f.read(magic, 8);
-    if (!f || std::memcmp(magic, STATE_MAGIC, 8) != 0) return false;
-    Z80State c; VDPState v; PSGState p;
-    static uint8_t r[0x10000];
-    uint8_t ps, pc;
-    f.read(reinterpret_cast<char*>(&c), sizeof(c));
-    f.read(reinterpret_cast<char*>(&v), sizeof(v));
-    f.read(reinterpret_cast<char*>(&p), sizeof(p));
-    f.read(reinterpret_cast<char*>(r), sizeof(r));
-    f.read(reinterpret_cast<char*>(&ps), 1);
-    f.read(reinterpret_cast<char*>(&pc), 1);
+    std::vector<uint8_t> buf(stateSize());
+    f.read(reinterpret_cast<char*>(buf.data()), std::streamsize(buf.size()));
     if (!f) return false;
-    cpu.s = c; vdp.s = v; psg.s = p;
-    std::memcpy(ram, r, sizeof(ram));
-    primarySlot = ps; ppiC = pc;
-    psg.samples.clear();
-    return true;
+    return loadState(buf.data(), buf.size());
 }

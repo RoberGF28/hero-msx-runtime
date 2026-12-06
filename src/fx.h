@@ -31,8 +31,8 @@ void build(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex, 
            const Settings& s);
 
 // The maps from the last build(), w*h ARGB8888 (alpha 255).
-const uint32_t* mulMap();
-const uint32_t* addMap();
+uint32_t* mulMap();
+uint32_t* addMap();
 
 // CPU version of the GPU blend, for an image `factor` times the framebuffer size.
 void apply(uint32_t* img, int factor);

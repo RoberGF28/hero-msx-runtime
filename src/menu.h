@@ -9,6 +9,7 @@ public:
     enum Action { UP, DOWN, CONFIRM, CANCEL };
 
     bool enabled = true;
+    static bool inDemo(const MSX& msx);   // the game's demo loop (not a game in progress)
     bool visible = false;
 
     void reset();                       // call after machine reset

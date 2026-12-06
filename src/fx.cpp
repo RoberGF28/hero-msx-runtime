@@ -109,8 +109,8 @@ void build(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex, 
     }
 }
 
-const uint32_t* mulMap() { return mul.data(); }
-const uint32_t* addMap() { return add.data(); }
+uint32_t* mulMap() { return mul.data(); }
+uint32_t* addMap() { return add.data(); }
 
 void apply(uint32_t* img, int factor) {
     if (mul.empty()) return;

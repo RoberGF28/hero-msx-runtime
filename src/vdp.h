@@ -32,6 +32,10 @@ public:
     void scanline(int line);
     bool irq() const { return (s.status & 0x80) && (s.reg[1] & 0x20); }
 
+    // Redraw the whole picture from the current VRAM and registers without
+    // changing the status register (used after restoring a snapshot).
+    void redraw();
+
     // Direct VRAM helpers for BIOS HLE
     void writeReg(int r, uint8_t v);
     void pokeVram(uint16_t a, uint8_t v) { s.vram[a & 0x3FFF] = v; }

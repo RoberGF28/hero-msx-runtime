@@ -27,8 +27,10 @@ with `start_menu = 0` in `hero.ini`.
 | Move / fly          | Arrow keys        | D-pad / left stick      |
 | Fire                | Space             | A / Y                   |
 | Pause (in-game)     | End (MSX STOP)    | Back                    |
+| Pause menu          | F1 or Pause       | Start (in game), Guide  |
+| Rewind (hold)       | Backspace         | LB                      |
 
-Every other PC key is passed to the MSX keyboard (letters, digits, F1–F5,
+Every other PC key is passed to the MSX keyboard (letters, digits, F2–F5,
 Esc, Enter, Shift, Ctrl...).
 
 ## Hotkeys
@@ -38,14 +40,15 @@ Esc, Enter, Shift, Ctrl...).
 | F3          | Modern effects on / off (lighting, living camera, reverb) |
 | F4          | 2.5D view: next camera angle (default: above-left)   |
 | F5          | 2.5D view on / off (on by default)                   |
-| F6 / F7     | Save / load state (`hero.state`)                     |
+| F1, Pause   | Pause menu: settings, save slots, reset, quit        |
+| F6 / F7     | Save / load the selected slot (slot 1: `hero.state`) |
 | F8          | Reset                                                |
 | F9          | Toggle the original 4-sprites-per-line limit         |
 | F10         | Cycle filter: hd (default), sharp, smooth, scanlines, crt |
 | F11, Alt+Enter | Fullscreen                                        |
 | F12         | Screenshot (BMP)                                     |
 | Tab (hold), RB | Fast forward                                      |
-| Pause       | Pause emulation                                      |
+| Backspace (hold), LB | Rewind up to 10 seconds                     |
 
 The `hd` filter (the default) scales the picture 4x with an edge-smoothing pixel-art
 upscaler: diagonal staircases become smooth, anti-aliased edges, while straight
@@ -81,13 +84,37 @@ blocky, pixel-exact relief.
 
 F3 switches all three on or off together; each also has its own setting.
 
+## Screen transitions
+
+When the hero leaves a screen, the runtime holds the last picture while the
+game redraws the next room, then slides the new room in from the side the hero
+left by (about a quarter of a second). Deaths, dynamite flashes and fast
+forward don't trigger it. Turn it off with `transitions = 0`.
+
+## Rewind (hold Backspace or LB)
+
+The runtime keeps the last 10 seconds of play (`rewind_seconds`, 1-60) and
+steps back through them at double speed while the key is held. Release it to
+carry on from that moment. Turn it off with `rewind = 0` or in the pause menu.
+
+## Pause menu (F1, Pause, or Start / Guide on a gamepad)
+
+Arrows or the d-pad move, Enter / A changes or confirms, Esc / B closes. The menu has:
+
+- **Four save slots**, each shown with a thumbnail of the moment it was saved.
+  F6 / F7 save and load whichever slot is selected here.
+- **Settings**: 2.5D view, camera, filter, effects, rewind, reverb, volume,
+  fullscreen. Changes apply right away and last until you quit; set the
+  defaults in `hero.ini`.
+- **Reset game** and **Quit**.
+
 ## Settings (`hero.ini`)
 
 Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `integer_scale`, `aspect_4_3`, `sprite_limit`, `volume`, `view_3d`,
 `view_3d_camera` (0-4), `view_3d_depth` (wall height in pixels, 1-16),
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
-(0-100), and gamepad button →
+(0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -102,6 +129,7 @@ No ROM is included in this repository; supply your own.
 
     hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp] [--3d-shot out.bmp --3d-camera 0-4 [--3d-sharp]]
              [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N] [--dump-sprites]
+             [--shot-from N] [--trace-hero] [--rewind-test N] [--menu-shot out.bmp]
     hero.exe --perf        (windowed; logs frame timings to perf.log every 2 s)
 
 ## Source layout
@@ -115,3 +143,7 @@ No ROM is included in this repository; supply your own.
 - `src/view25d.cpp` – 2.5D relief view: height map, lighting, oblique ray casting
 - `src/fx.cpp` – lighting maps: red rock glow, hero lamp, bloom
 - `src/audiofx.cpp` – stereo cave reverb and low-pass
+- `src/transition.cpp` – slide between screens
+- `src/rewind.cpp` – ring buffer of snapshots for rewind
+- `src/pausemenu.cpp` – pause menu with save slots and thumbnails
+- `src/ui.cpp` – the runtime's own pixel font and drawing helpers

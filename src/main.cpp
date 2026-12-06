@@ -17,6 +17,10 @@
 #include "view25d.h"
 #include "fx.h"
 #include "audiofx.h"
+#include "transition.h"
+#include "rewind.h"
+#include "pausemenu.h"
+#include "ui.h"
 
 // ------------------------------------------------------------------ MSX keys
 
@@ -92,6 +96,9 @@ struct Config {
     bool livingCamera = true;           // 2.5D camera eases towards the hero
     bool reverb = true;                 // stereo cave reverb
     int reverbAmount = 22;              // 0..100
+    bool transitions = true;            // slide between screens
+    bool rewind = true;                 // hold Backspace / left shoulder to rewind
+    int rewindSeconds = 10;
 };
 
 static std::string trim(const std::string& s) {
@@ -134,6 +141,9 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "living_camera") c.livingCamera = b;
         else if (k == "reverb") c.reverb = b;
         else if (k == "reverb_amount") c.reverbAmount = std::clamp(std::atoi(v.c_str()), 0, 100);
+        else if (k == "transitions") c.transitions = b;
+        else if (k == "rewind") c.rewind = b;
+        else if (k == "rewind_seconds") c.rewindSeconds = std::clamp(std::atoi(v.c_str()), 1, 60);
     }
 }
 
@@ -173,7 +183,12 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "living_camera = " << (c.livingCamera ? 1 : 0) << "\n"
          "reverb = " << (c.reverb ? 1 : 0) << "\n"
          "# Reverb level 0..100\n"
-         "reverb_amount = " << c.reverbAmount << "\n";
+         "reverb_amount = " << c.reverbAmount << "\n"
+         "# Slide smoothly between screens\n"
+         "transitions = " << (c.transitions ? 1 : 0) << "\n"
+         "# Hold Backspace (or the left shoulder button) to rewind; history in seconds (1..60, about 5 MB each)\n"
+         "rewind = " << (c.rewind ? 1 : 0) << "\n"
+         "rewind_seconds = " << c.rewindSeconds << "\n";
 }
 
 // The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
@@ -276,6 +291,9 @@ int main(int argc, char** argv) {
     bool traceBios = false;
     bool perfLog = false;
     bool dumpSprites = false;
+    bool traceHero = false;
+    int shotFrom = 0, rewindTest = 0;
+    std::string menuShotPath;
     long traceCount = 0;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -293,6 +311,10 @@ int main(int argc, char** argv) {
         else if (a == "--trace-bios") traceBios = true;
         else if (a == "--perf") perfLog = true;
         else if (a == "--dump-sprites") dumpSprites = true;
+        else if (a == "--trace-hero") traceHero = true;
+        else if (a == "--shot-from") shotFrom = std::atoi(next().c_str());
+        else if (a == "--rewind-test") rewindTest = std::atoi(next().c_str());
+        else if (a == "--menu-shot") menuShotPath = next();
         else if (a == "--trace") traceCount = std::atol(next().c_str());
         else if (a == "--sprite-limit") cfg.spriteLimit = true;
         else romArg = a;
@@ -342,23 +364,65 @@ int main(int argc, char** argv) {
         SDL_Init(0);
         std::vector<float> audioOut;   // interleaved stereo
         AudioFX headlessFx;
+        ScreenTransition htrans;
+        Rewind headlessRewind;
+        if (rewindTest) headlessRewind.setCapacity(rewindTest);
         headlessFx.enabled = cfg.reverb;
         headlessFx.amount = cfg.reverbAmount / 100.0f;
         for (int f = 0; f < headlessFrames; f++) {
             applyScript(f);
             menu.frame(msx);
             msx.runFrame();
+            if (traceHero) {
+                static std::vector<uint32_t> prevFb(msx.vdp.fb, msx.vdp.fb + VDP::FB_W * VDP::FB_H);
+                int changed = 0, total = 0;
+                for (int y = VDP::BORDER_Y; y < 142; y++)
+                    for (int x = VDP::BORDER_X; x < VDP::FB_W - VDP::BORDER_X; x++, total++)
+                        changed += msx.vdp.fb[y * VDP::FB_W + x] != prevFb[y * VDP::FB_W + x];
+                std::copy(msx.vdp.fb, msx.vdp.fb + VDP::FB_W * VDP::FB_H, prevFb.begin());
+                fx::Hero h = findHero(msx);
+                std::printf("frame %4d hero %s %5.0f %5.0f  play changed %5.1f%%\n", f, h.visible ? "at" : "--", h.x, h.y,
+                            100.0 * changed / total);
+            }
             if (!wavPath.empty()) headlessFx.process(msx.psg.samples.data(), int(msx.psg.samples.size()), audioOut);
             msx.psg.samples.clear();
-            if (shotEvery && !shotPath.empty() && f % shotEvery == shotEvery - 1) {
+            if (rewindTest) headlessRewind.push(msx);
+            // Same screen-transition handling as the live picture (1x, flat).
+            menu.render(msx.vdp.fb, disp);
+            htrans.enabled = cfg.transitions;
+            htrans.observe(msx.vdp.fb, findHero(msx));
+            if (!menu.visible) htrans.process(disp, 1);
+            if (shotEvery && !shotPath.empty() && f >= shotFrom && f % shotEvery == shotEvery - 1) {
                 char buf[512];
                 std::snprintf(buf, sizeof(buf), "%s_%05d.bmp", shotPath.c_str(), f + 1);
-                menu.render(msx.vdp.fb, disp);
                 saveBMP(disp, buf);
             }
         }
-        menu.render(msx.vdp.fb, disp);
+        if (rewindTest) {
+            int stepped = 0;
+            while (stepped < rewindTest && headlessRewind.pop(msx)) stepped++;
+            std::printf("rewound %d frames\n", stepped);
+            menu.render(msx.vdp.fb, disp);
+        }
         if (!shotPath.empty() && !shotEvery) saveBMP(disp, shotPath);
+        if (!menuShotPath.empty()) {
+            PauseMenu pm;
+            PauseOptions po;
+            static const char* const camNames[] = {"above-left", "above", "above-right", "low", "steep"};
+            static const char* const filtNames[] = {"sharp", "smooth", "scanlines", "crt", "hd"};
+            po.cameraNames = camNames; po.cameraCount = 5;
+            po.filterNames = filtNames; po.filterCount = 5; po.filter = 4;
+            SlotInfo sl[PauseMenu::SLOTS];
+            sl[0].used = true;
+            sl[0].thumb.resize(size_t(PauseMenu::THUMB_W) * PauseMenu::THUMB_H);
+            for (int y = 0; y < PauseMenu::THUMB_H; y++)
+                for (int x = 0; x < PauseMenu::THUMB_W; x++) sl[0].thumb[size_t(y) * PauseMenu::THUMB_W + x] = msx.vdp.fb[(y * 4) * VDP::FB_W + x * 4];
+            pm.show();
+            pm.status = "SAVED TO SLOT 1";
+            std::vector<uint32_t> img(size_t(VDP::FB_W) * VDP::FB_H);
+            pm.render(msx.vdp.fb, img.data(), po, sl);
+            saveBMP(img.data(), menuShotPath);
+        }
         if (!hdShotPath.empty()) {
             std::vector<uint32_t> hd(size_t(VDP::FB_W) * VDP::FB_H * upscale::FACTOR * upscale::FACTOR);
             Uint64 t0 = SDL_GetPerformanceCounter();
@@ -500,7 +564,6 @@ int main(int argc, char** argv) {
     for (int i = 0; i < FILTERS; i++) if (cfg.filter == filters[i]) filterIdx = i;
     if (filterIdx == FILTER_HD && !texHD) filterIdx = 2;
 
-    std::string statePath = dir + "hero.state";
     std::string osd;
     Uint32 osdUntil = 0;
     auto notify = [&](const std::string& m) {
@@ -518,7 +581,7 @@ int main(int argc, char** argv) {
     };
     uint8_t padButtonsJoy = 0;
     uint8_t kbdDirs = 0;
-    int stickZone = 0;
+    int stickZone = 0, stickZoneX = 0;
 
     auto refreshDirections = [&]() {
         uint8_t d = padDirs;
@@ -539,6 +602,145 @@ int main(int argc, char** argv) {
 
     bool running = true, paused = false, fast = false;
     int frame = 0;
+
+    // ---- smooth screen transitions, rewind, pause menu
+    ScreenTransition trans;
+    Rewind rewinder;
+    bool rewindOn = cfg.rewind;
+    if (rewindOn) rewinder.setCapacity(cfg.rewindSeconds * 60);
+    bool rewinding = false, rewindEmptyShown = false;
+
+    PauseMenu pmenu;
+    SlotInfo slots[PauseMenu::SLOTS];
+    PauseOptions opts;
+    static const char* const CAMERA_NAMES[view25d::CAMERA_PRESETS] = {
+        view25d::CAMERAS[0].name, view25d::CAMERAS[1].name, view25d::CAMERAS[2].name,
+        view25d::CAMERAS[3].name, view25d::CAMERAS[4].name};
+    opts.cameraNames = CAMERA_NAMES;
+    opts.cameraCount = view25d::CAMERA_PRESETS;
+    opts.filterNames = filters;
+    opts.filterCount = FILTERS;
+
+    // Slot 1 keeps the old hero.state name; a thumbnail follows the snapshot in the file.
+    static const char THUMB_MAGIC[8] = {'H', 'E', 'R', 'O', 'T', 'H', 'M', 'B'};
+    auto slotPath = [&](int i) { return i == 0 ? dir + "hero.state" : dir + "hero" + std::to_string(i + 1) + ".state"; };
+    auto makeThumb = [&]() {
+        std::vector<uint32_t> t(size_t(PauseMenu::THUMB_W) * PauseMenu::THUMB_H);
+        for (int y = 0; y < PauseMenu::THUMB_H; y++)
+            for (int x = 0; x < PauseMenu::THUMB_W; x++) {
+                uint32_t r = 0, g = 0, b = 0;
+                for (int dy = 0; dy < 4; dy++)
+                    for (int dx = 0; dx < 4; dx++) {
+                        uint32_t p = msx.vdp.fb[(y * 4 + dy) * VDP::FB_W + x * 4 + dx];
+                        r += (p >> 16) & 0xFF; g += (p >> 8) & 0xFF; b += p & 0xFF;
+                    }
+                t[size_t(y) * PauseMenu::THUMB_W + x] = 0xFF000000u | ((r / 16) << 16) | ((g / 16) << 8) | (b / 16);
+            }
+        return t;
+    };
+    auto readSlot = [&](int i) {
+        SlotInfo& s = slots[i];
+        s = SlotInfo();
+        std::ifstream f(slotPath(i), std::ios::binary);
+        if (!f) return;
+        s.used = true;
+        f.seekg(std::streamoff(msx.stateSize()));
+        char magic[8];
+        if (!f.read(magic, 8) || std::memcmp(magic, THUMB_MAGIC, 8) != 0) return;
+        s.thumb.resize(size_t(PauseMenu::THUMB_W) * PauseMenu::THUMB_H);
+        if (!f.read(reinterpret_cast<char*>(s.thumb.data()), std::streamsize(s.thumb.size() * 4))) s.thumb.clear();
+    };
+    auto saveSlot = [&](int i) {
+        std::vector<uint8_t> state;
+        msx.saveState(state);
+        std::vector<uint32_t> thumb = makeThumb();
+        std::ofstream f(slotPath(i), std::ios::binary);
+        if (!f) return false;
+        f.write(reinterpret_cast<const char*>(state.data()), std::streamsize(state.size()));
+        f.write(THUMB_MAGIC, 8);
+        f.write(reinterpret_cast<const char*>(thumb.data()), std::streamsize(thumb.size() * 4));
+        if (!f) return false;
+        f.close();
+        readSlot(i);
+        return true;
+    };
+    auto loadSlot = [&](int i) {
+        if (!msx.loadState(slotPath(i))) return false;
+        msx.vdp.redraw();
+        rewinder.clear();
+        trans.cancel();
+        livingCam.primed = false;
+        return true;
+    };
+    for (int i = 0; i < PauseMenu::SLOTS; i++) readSlot(i);
+
+    auto releaseInputs = [&]() {   // nothing stays held while a menu or rewind takes over
+        std::memset(msx.keyMatrix, 0xFF, sizeof(msx.keyMatrix));
+        kbdDirs = padDirs = 0;
+        padButtonsJoy = 0;
+        refreshDirections();
+    };
+    auto openPauseMenu = [&]() {
+        opts.view3d = view3d;
+        opts.camera = camera;
+        opts.filter = filterIdx;
+        opts.effects = modernFx;
+        opts.reverb = cfg.reverbAmount;
+        opts.volume = cfg.volume;
+        opts.fullscreen = cfg.fullscreen;
+        opts.rewind = rewindOn;
+        releaseInputs();
+        rewinding = false;
+        fast = false;
+        pmenu.show();
+    };
+    auto applyOptions = [&]() {
+        view3d = opts.view3d && texHD;
+        if (camera != opts.camera) { camera = opts.camera; viewParams = view3dParams(cfg, camera); livingCam.primed = false; }
+        filterIdx = opts.filter;
+        if (filterIdx == FILTER_HD && !texHD) filterIdx = 0;
+        if (modernFx != opts.effects) {
+            modernFx = opts.effects;
+            if (modernFx && !cfg.lighting && !cfg.livingCamera && !cfg.reverb) cfg.lighting = cfg.livingCamera = cfg.reverb = true;
+            livingCam.primed = false;
+        }
+        cfg.reverbAmount = opts.reverb;
+        audioFx.amount = cfg.reverbAmount / 100.0f;
+        audioFx.enabled = modernFx && cfg.reverb;
+        cfg.volume = opts.volume;
+        msx.psg.volume = cfg.volume / 100.0f;
+        if (cfg.fullscreen != opts.fullscreen) {
+            cfg.fullscreen = opts.fullscreen;
+            SDL_SetWindowFullscreen(win, cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+        }
+        if (rewindOn != opts.rewind) {
+            rewindOn = opts.rewind;
+            if (rewindOn) rewinder.setCapacity(cfg.rewindSeconds * 60);
+            else rewinder.setCapacity(1);
+        }
+    };
+    auto menuInput = [&](PauseMenu::Key k) {
+        PauseMenu::Result r = pmenu.input(k, opts);
+        char msg[40];
+        switch (r) {
+        case PauseMenu::CHANGED: applyOptions(); break;
+        case PauseMenu::SAVE:
+            std::snprintf(msg, sizeof(msg), saveSlot(opts.slot) ? "SAVED TO SLOT %d" : "SAVE FAILED", opts.slot + 1);
+            pmenu.status = msg;
+            break;
+        case PauseMenu::LOAD:
+            if (loadSlot(opts.slot)) { pmenu.open = false; notify("Loaded slot " + std::to_string(opts.slot + 1)); }
+            else pmenu.status = "SLOT IS EMPTY";
+            break;
+        case PauseMenu::RESET:
+            msx.reset(); menu.reset(); rewinder.clear(); trans.cancel();
+            pmenu.open = false;
+            notify("Reset");
+            break;
+        case PauseMenu::QUIT: running = false; break;
+        default: break;
+        }
+    };
     const double frameMs = 1000.0 / 59.922;
     Uint64 perfFreq = SDL_GetPerformanceFrequency();
     Uint64 nextFrame = SDL_GetPerformanceCounter();
@@ -563,15 +765,43 @@ int main(int argc, char** argv) {
             case SDL_KEYUP: {
                 bool down = ev.type == SDL_KEYDOWN;
                 SDL_Scancode sc = ev.key.keysym.scancode;
+                if (pmenu.open) {   // the pause menu takes the whole keyboard
+                    if (!down) continue;
+                    if (sc == SDL_SCANCODE_UP) menuInput(PauseMenu::UP);
+                    else if (sc == SDL_SCANCODE_DOWN) menuInput(PauseMenu::DOWN);
+                    else if (sc == SDL_SCANCODE_LEFT) menuInput(PauseMenu::LEFT);
+                    else if (sc == SDL_SCANCODE_RIGHT) menuInput(PauseMenu::RIGHT);
+                    else if (!ev.key.repeat && (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE))
+                        menuInput(PauseMenu::OK);
+                    else if (!ev.key.repeat && (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_F1 ||
+                                                sc == SDL_SCANCODE_PAUSE || sc == SDL_SCANCODE_BACKSPACE))
+                        menuInput(PauseMenu::BACK);
+                    continue;
+                }
+                if (sc == SDL_SCANCODE_BACKSPACE) {   // hold to rewind
+                    if (!ev.key.repeat) {
+                        rewinding = down && rewindOn;
+                        if (rewinding) releaseInputs();
+                    }
+                    continue;
+                }
                 if (down && !ev.key.repeat) {
+                    if (sc == SDL_SCANCODE_F1 || sc == SDL_SCANCODE_PAUSE) { openPauseMenu(); continue; }
                     bool alt = ev.key.keysym.mod & KMOD_ALT;
                     if (sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN)) {
                         cfg.fullscreen = !cfg.fullscreen;
                         SDL_SetWindowFullscreen(win, cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                         continue;
                     }
-                    if (sc == SDL_SCANCODE_F6) { notify(msx.saveState(statePath) ? "State saved" : "Save failed"); continue; }
-                    if (sc == SDL_SCANCODE_F7) { notify(msx.loadState(statePath) ? "State loaded" : "No saved state"); continue; }
+                    if (sc == SDL_SCANCODE_F6) {
+                        notify(saveSlot(opts.slot) ? "Saved to slot " + std::to_string(opts.slot + 1) : std::string("Save failed"));
+                        continue;
+                    }
+                    if (sc == SDL_SCANCODE_F7) {
+                        notify(loadSlot(opts.slot) ? "Loaded slot " + std::to_string(opts.slot + 1)
+                                                   : "Slot " + std::to_string(opts.slot + 1) + " is empty");
+                        continue;
+                    }
                     if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); notify("Reset"); continue; }
                     if (sc == SDL_SCANCODE_F5) {
                         if (!texHD) { notify("2.5D view not available"); continue; }
@@ -607,7 +837,6 @@ int main(int argc, char** argv) {
                         notify(saveBMP(msx.vdp.fb, dir + name) ? std::string("Saved ") + name : "Screenshot failed");
                         continue;
                     }
-                    if (sc == SDL_SCANCODE_PAUSE) { paused = !paused; notify(paused ? "Paused" : "Resumed"); continue; }
                 }
                 if (sc == SDL_SCANCODE_TAB) { fast = down; continue; }
                 // Starting-level menu takes navigation keys while it is shown.
@@ -648,6 +877,30 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLERBUTTONUP: {
                 bool down = ev.type == SDL_CONTROLLERBUTTONDOWN;
                 int b = ev.cbutton.button;
+                if (pmenu.open) {
+                    if (!down) break;
+                    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) menuInput(PauseMenu::UP);
+                    else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) menuInput(PauseMenu::DOWN);
+                    else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) menuInput(PauseMenu::LEFT);
+                    else if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) menuInput(PauseMenu::RIGHT);
+                    else if (b == SDL_CONTROLLER_BUTTON_A) menuInput(PauseMenu::OK);
+                    else if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_START ||
+                             b == SDL_CONTROLLER_BUTTON_BACK || b == SDL_CONTROLLER_BUTTON_GUIDE)
+                        menuInput(PauseMenu::BACK);
+                    break;
+                }
+                if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {   // hold to rewind
+                    rewinding = down && rewindOn;
+                    if (rewinding) releaseInputs();
+                    break;
+                }
+                // Guide always opens the pause menu; Start does during a game
+                // (in the demo loop it still starts a game).
+                if (down && (b == SDL_CONTROLLER_BUTTON_GUIDE ||
+                             (b == SDL_CONTROLLER_BUTTON_START && !menu.visible && !StartMenu::inDemo(msx)))) {
+                    openPauseMenu();
+                    break;
+                }
                 if (down && menu.visible) {
                     bool used = false;
                     if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) used = menu.action(StartMenu::UP);
@@ -678,8 +931,17 @@ int main(int argc, char** argv) {
                     int zone = v < -dead ? -1 : v > dead ? 1 : 0;
                     if (menu.visible && zone != stickZone && zone != 0)
                         menu.action(zone < 0 ? StartMenu::UP : StartMenu::DOWN);
+                    if (pmenu.open && zone != stickZone && zone != 0)
+                        menuInput(zone < 0 ? PauseMenu::UP : PauseMenu::DOWN);
                     stickZone = zone;
                 }
+                if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX && pmenu.open) {
+                    int zone = v < -dead ? -1 : v > dead ? 1 : 0;
+                    if (zone != stickZoneX && zone != 0) menuInput(zone < 0 ? PauseMenu::LEFT : PauseMenu::RIGHT);
+                    stickZoneX = zone;
+                    break;
+                }
+                if (pmenu.open) break;
                 if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
                     padDirs = (padDirs & ~(4 | 8)) | (v < -dead ? 4 : 0) | (v > dead ? 8 : 0);
                 } else if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
@@ -692,11 +954,22 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (!paused) {
+        bool emulated = false;
+        bool rewindingNow = rewinding && rewindOn && !pmenu.open;
+        if (rewindingNow) {
+            // Step back two snapshots per displayed frame (2x speed); no sound.
+            bool any = false;
+            for (int i = 0; i < 2; i++) any |= rewinder.pop(msx);
+            if (!any && !rewindEmptyShown) { notify("Rewind: no more history"); rewindEmptyShown = true; }
+            trans.cancel();
+            livingCam.primed = false;
+        } else if (!paused && !pmenu.open) {
+            rewindEmptyShown = false;
             int runs = fast ? 4 : 1;
             for (int i = 0; i < runs; i++) {
                 menu.frame(msx);
                 msx.runFrame();
+                if (rewindOn) rewinder.push(msx);
                 frame++;
                 perfEmuFrames++;
                 if (audio && !fast && !msx.psg.samples.empty()) {
@@ -706,19 +979,32 @@ int main(int argc, char** argv) {
                 }
                 msx.psg.samples.clear();
             }
+            emulated = true;
         }
 
         // ---- present
         Uint64 tRender = SDL_GetPerformanceCounter();
-        menu.render(msx.vdp.fb, disp);
-        bool relief = view3d && texHD && !menu.visible;   // the menu is drawn flat
-        bool hd = relief || filterIdx == FILTER_HD;
         fx::Hero hero = findHero(msx);
+        trans.enabled = cfg.transitions && !fast;
+        if (emulated) trans.observe(msx.vdp.fb, hero);
+        if (pmenu.open) {
+            trans.cancel();
+            pmenu.render(msx.vdp.fb, disp, opts, slots);
+        } else {
+            menu.render(msx.vdp.fb, disp);
+            if (rewindingNow) {
+                ui::fillRect(disp, 10, 10, 10 + ui::textWidth("<< REWIND", 1) + 6, 21, 0xC0000000);
+                ui::drawText(disp, 13, 12, "<< REWIND", 1, 0xFFFFD040);
+            }
+        }
+        bool overlay = menu.visible || pmenu.open;   // menus are drawn flat, without effects
+        bool relief = view3d && texHD && !overlay;
+        bool hd = relief || filterIdx == FILTER_HD;
         if (relief) {
             viewParams.kx = view25d::CAMERAS[camera].kx;
             viewParams.ky = view25d::CAMERAS[camera].ky;
             if (modernFx && cfg.livingCamera) {
-                if (!paused) livingCam.update(hero, viewParams.kx, viewParams.ky);
+                if (emulated && !trans.active()) livingCam.update(hero, viewParams.kx, viewParams.ky);
                 viewParams.kx = livingCam.kx;
                 viewParams.ky = livingCam.ky;
             }
@@ -733,9 +1019,12 @@ int main(int argc, char** argv) {
         } else if (hd) {
             upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());
         }
-        bool lit = hd && lightingOk && modernFx && cfg.lighting && !menu.visible;
+        bool lit = hd && lightingOk && modernFx && cfg.lighting && !overlay;
+        if (lit) fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fxSettings);
+        if (!overlay && !rewindingNow)
+            trans.process(hd ? hdBuf.data() : disp, hd ? upscale::FACTOR : 1, lit ? fx::mulMap() : nullptr,
+                          lit ? fx::addMap() : nullptr);
         if (lit) {
-            fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fxSettings);
             SDL_UpdateTexture(texMul, nullptr, fx::mulMap(), VDP::FB_W * 4);
             SDL_UpdateTexture(texAdd, nullptr, fx::addMap(), VDP::FB_W * 4);
         }
@@ -796,7 +1085,7 @@ int main(int argc, char** argv) {
         } else {
             double interval = frameMs;
             bool catchUp = false;
-            if (audio && !paused) {
+            if (audio && !paused && !pmenu.open && !rewindingNow) {
                 double bytesPerFrame = want.freq * 2 * sizeof(float) / 59.922;   // stereo floats as queued
                 double queued = SDL_GetQueuedAudioSize(audio) / bytesPerFrame;
                 interval *= 1.0 + std::clamp(0.004 * (queued - 3.0), -0.01, 0.01);
