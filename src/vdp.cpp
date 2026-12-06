@@ -14,6 +14,8 @@ VDP::VDP() { reset(); }
 void VDP::reset() {
     std::memset(&s, 0, sizeof(s));
     std::memset(fb, 0, sizeof(fb));
+    std::memset(layer, 0, sizeof(layer));
+    std::memset(colorIndex, 0, sizeof(colorIndex));
 }
 
 void VDP::writeReg(int r, uint8_t v) { s.reg[r & 7] = v & REG_MASK[r & 7]; }
@@ -69,7 +71,7 @@ void VDP::scanline(int line) {
     if (line == H) s.status |= 0x80;   // frame interrupt flag
 }
 
-void VDP::renderSprites(int y, uint8_t* line, bool collideOnly) {
+void VDP::renderSprites(int y, uint8_t* line, uint8_t* src, bool collideOnly) {
     const uint8_t* vr = s.vram;
     uint16_t sat = uint16_t(s.reg[5] << 7);
     uint16_t spg = uint16_t(s.reg[6] << 11);
@@ -110,7 +112,7 @@ void VDP::renderSprites(int y, uint8_t* line, bool collideOnly) {
                 if (px < 0 || px >= W) continue;
                 if (owner[px]) { s.status |= 0x20; continue; }
                 owner[px] = 1;
-                if (!collideOnly && color) line[px] = color;
+                if (!collideOnly && color) line[px] = color, src[px] = LAYER_SPRITE;
             }
         }
     }
@@ -121,6 +123,8 @@ void VDP::renderLine(int y) {
     const uint8_t* vr = s.vram;
     uint8_t bd = s.reg[7] & 0x0F;
     uint8_t line[W];
+    uint8_t src[W];
+    std::memset(src, LAYER_BACKDROP, sizeof(src));
     std::memset(line, 0, sizeof(line));
 
     bool enabled = s.reg[1] & 0x40;
@@ -166,20 +170,34 @@ void VDP::renderLine(int y) {
                 for (int b = 0; b < 8; b++) line[c * 8 + b] = (p & (0x80 >> b)) ? fg : bg;
             }
         }
-        if (!m1) renderSprites(y, line, false);
+        std::memset(src, LAYER_TILE, sizeof(src));
+        if (!m1) renderSprites(y, line, src, false);
     }
 
     uint32_t bdc = PALETTE[bd];
-    uint32_t* out = fb + (y + BORDER_Y) * FB_W;
-    for (int i = 0; i < BORDER_X; i++) out[i] = bdc, out[FB_W - 1 - i] = bdc;
+    int row = (y + BORDER_Y) * FB_W;
+    uint32_t* out = fb + row;
+    uint8_t* lay = layer + row;
+    uint8_t* ci = colorIndex + row;
+    for (int i = 0; i < BORDER_X; i++) {
+        out[i] = out[FB_W - 1 - i] = bdc;
+        lay[i] = lay[FB_W - 1 - i] = LAYER_BACKDROP;
+        ci[i] = ci[FB_W - 1 - i] = bd;
+    }
     for (int x = 0; x < W; x++) {
         uint8_t c = line[x];
         out[BORDER_X + x] = c ? PALETTE[c] : bdc;
+        lay[BORDER_X + x] = c ? src[x] : uint8_t(LAYER_BACKDROP);
+        ci[BORDER_X + x] = c ? c : bd;
     }
-    if (y == 0)
-        for (int r = 0; r < BORDER_Y; r++)
-            for (int x = 0; x < FB_W; x++) fb[r * FB_W + x] = bdc;
-    if (y == H - 1)
-        for (int r = H + BORDER_Y; r < FB_H; r++)
-            for (int x = 0; x < FB_W; x++) fb[r * FB_W + x] = bdc;
+    auto fillRows = [&](int from, int to) {
+        for (int r = from; r < to; r++)
+            for (int x = 0; x < FB_W; x++) {
+                fb[r * FB_W + x] = bdc;
+                layer[r * FB_W + x] = LAYER_BACKDROP;
+                colorIndex[r * FB_W + x] = bd;
+            }
+    };
+    if (y == 0) fillRows(0, BORDER_Y);
+    if (y == H - 1) fillRows(H + BORDER_Y, FB_H);
 }

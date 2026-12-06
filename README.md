@@ -35,6 +35,8 @@ Esc, Enter, Shift, Ctrl...).
 
 | Key         | Function                                             |
 |-------------|------------------------------------------------------|
+| F4          | 2.5D view: next camera angle                         |
+| F5          | 2.5D view on / off                                   |
 | F6 / F7     | Save / load state (`hero.state`)                     |
 | F8          | Reset                                                |
 | F9          | Toggle the original 4-sprites-per-line limit         |
@@ -48,10 +50,21 @@ The `hd` filter (the default) scales the picture 4x with an edge-smoothing pixel
 upscaler: diagonal staircases become smooth, anti-aliased edges, while straight
 edges, rectangle corners and single dots stay crisp.
 
+## 2.5D view (F5)
+
+Turns the flat picture into lit relief, built live from what the game draws
+each frame (no game graphics are stored or replaced). Solid rock stands out
+from the cave background, thin scenery stays low, crevices are recessed, and
+the hero and enemies float in front as slabs. Walls cast shadows and darken
+the background around them. F4 cycles the camera: above-left, above,
+above-right, low, steep. The starting-level menu is always shown flat.
+
 ## Settings (`hero.ini`)
 
 Created on first run. Options: window `scale`, `fullscreen`, `filter`,
-`integer_scale`, `aspect_4_3`, `sprite_limit`, `volume`, and gamepad button →
+`integer_scale`, `aspect_4_3`, `sprite_limit`, `volume`, `view_3d`,
+`view_3d_camera` (0-4), `view_3d_depth` (wall height in pixels, 1-16),
+`view_3d_shadows`, and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -64,7 +77,7 @@ No ROM is included in this repository; supply your own.
 
 ## Debug options
 
-    hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp]
+    hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp] [--3d-shot out.bmp --3d-camera 0-4]
              [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N]
 
 ## Source layout
@@ -75,3 +88,4 @@ No ROM is included in this repository; supply your own.
 - `src/msx.*` – machine: slots, RAM, keyboard PPI, replacement BIOS, save states
 - `src/main.cpp` – SDL2 front-end: window, filters, audio, input, config
 - `src/upscale.cpp` – edge-smoothing 4x upscaler used by the `hd` filter
+- `src/view25d.cpp` – 2.5D relief view: height map, lighting, oblique ray casting

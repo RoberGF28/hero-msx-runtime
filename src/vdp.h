@@ -39,10 +39,15 @@ public:
     void setAddr(uint16_t a, bool write);
 
     uint32_t fb[FB_W * FB_H];   // ARGB8888 framebuffer incl. border
+
+    // Where each framebuffer pixel came from, for the 2.5D view.
+    enum Layer : uint8_t { LAYER_BACKDROP = 0, LAYER_TILE = 1, LAYER_SPRITE = 2 };
+    uint8_t layer[FB_W * FB_H];
+    uint8_t colorIndex[FB_W * FB_H];   // palette index 1..15 (backdrop colour where transparent)
     bool spriteLimit = true;    // emulate the 4-sprites-per-line limit
     VDPState s;
 
 private:
     void renderLine(int y);
-    void renderSprites(int y, uint8_t* line, bool collideOnly);
+    void renderSprites(int y, uint8_t* line, uint8_t* src, bool collideOnly);
 };

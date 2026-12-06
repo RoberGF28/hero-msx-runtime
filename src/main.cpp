@@ -14,6 +14,7 @@
 #include "msx.h"
 #include "menu.h"
 #include "upscale.h"
+#include "view25d.h"
 
 // ------------------------------------------------------------------ MSX keys
 
@@ -80,6 +81,10 @@ struct Config {
     std::string padStart = "1", padBack = "STOP";
     bool padToJoystick = true;          // also feed MSX joystick port 1
     bool startMenu = true;              // starting-level menu over the demo loop
+    bool view3d = false;                // 2.5D relief view (F5)
+    int view3dCamera = 0;               // index into view25d::CAMERAS (F4)
+    float view3dDepth = 6.0f;           // wall height in pixels
+    bool view3dShadows = true;
 };
 
 static std::string trim(const std::string& s) {
@@ -114,6 +119,10 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "pad_back") c.padBack = v;
         else if (k == "pad_to_joystick") c.padToJoystick = b;
         else if (k == "start_menu") c.startMenu = b;
+        else if (k == "view_3d") c.view3d = b;
+        else if (k == "view_3d_camera") c.view3dCamera = std::clamp(std::atoi(v.c_str()), 0, view25d::CAMERA_PRESETS - 1);
+        else if (k == "view_3d_depth") c.view3dDepth = std::clamp(float(std::atof(v.c_str())), 1.0f, 16.0f);
+        else if (k == "view_3d_shadows") c.view3dShadows = b;
     }
 }
 
@@ -140,7 +149,26 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "# Gamepad d-pad/stick also drives the MSX cursor keys; 1 = additionally drive MSX joystick port 1\n"
          "pad_to_joystick = " << (c.padToJoystick ? 1 : 0) << "\n"
          "# 1 = show the starting-level menu over the demo loop\n"
-         "start_menu = " << (c.startMenu ? 1 : 0) << "\n";
+         "start_menu = " << (c.startMenu ? 1 : 0) << "\n"
+         "# 2.5D relief view (toggle with F5). Camera 0..4: above-left, above, above-right, low, steep (F4)\n"
+         "view_3d = " << (c.view3d ? 1 : 0) << "\n"
+         "view_3d_camera = " << c.view3dCamera << "\n"
+         "# Wall height in pixels (1..16)\n"
+         "view_3d_depth = " << c.view3dDepth << "\n"
+         "view_3d_shadows = " << (c.view3dShadows ? 1 : 0) << "\n";
+}
+
+static view25d::Params view3dParams(const Config& c, int camera) {
+    view25d::Params p;
+    float k = c.view3dDepth / 6.0f;   // scale every height with the wall height
+    p.wallHeight *= k;
+    p.decoHeight *= k;
+    p.spriteFront *= k;
+    p.spriteDepth *= k;
+    p.kx = view25d::CAMERAS[camera].kx;
+    p.ky = view25d::CAMERAS[camera].ky;
+    p.shadows = c.view3dShadows;
+    return p;
 }
 
 // ------------------------------------------------------------------ helpers
@@ -193,7 +221,8 @@ int main(int argc, char** argv) {
     loadConfig(cfgPath, cfg);
 
     int headlessFrames = 0, shotEvery = 0;
-    std::string shotPath, hdShotPath, script, romArg, wavPath, ramPath;
+    std::string shotPath, hdShotPath, shot3dPath, script, romArg, wavPath, ramPath;
+    int shot3dCamera = 0;
     bool traceBios = false;
     long traceCount = 0;
     for (int i = 1; i < argc; i++) {
@@ -202,6 +231,8 @@ int main(int argc, char** argv) {
         if (a == "--headless") headlessFrames = std::atoi(next().c_str());
         else if (a == "--shot") shotPath = next();
         else if (a == "--hd-shot") hdShotPath = next();
+        else if (a == "--3d-shot") shot3dPath = next();
+        else if (a == "--3d-camera") shot3dCamera = std::clamp(std::atoi(next().c_str()), 0, view25d::CAMERA_PRESETS - 1);
         else if (a == "--wav") wavPath = next();
         else if (a == "--dumpram") ramPath = next();
         else if (a == "--shot-every") shotEvery = std::atoi(next().c_str());
@@ -277,6 +308,18 @@ int main(int argc, char** argv) {
             double ms = double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency());
             std::printf("hd upscale: %.2f ms\n", ms);
             saveBMP(hd.data(), hdShotPath, VDP::FB_W * upscale::FACTOR, VDP::FB_H * upscale::FACTOR);
+        }
+        if (!shot3dPath.empty()) {
+            const int F = view25d::FACTOR;
+            std::vector<uint32_t> img(size_t(VDP::FB_W) * VDP::FB_H * F * F);
+            view25d::Params vp = view3dParams(cfg, shot3dCamera);
+            Uint64 t0 = SDL_GetPerformanceCounter();
+            const int RUNS = 20;
+            for (int r = 0; r < RUNS; r++)
+                view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, img.data(), vp);
+            double ms = double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency()) / RUNS;
+            std::printf("2.5D render (%s): %.2f ms\n", view25d::CAMERAS[shot3dCamera].name, ms);
+            saveBMP(img.data(), shot3dPath, VDP::FB_W * F, VDP::FB_H * F);
         }
         if (!ramPath.empty()) { std::ofstream r(ramPath, std::ios::binary); r.write((const char*)msx.ramData() + 0xC000, 0x2000); }
         if (!wavPath.empty()) {
@@ -368,6 +411,11 @@ int main(int argc, char** argv) {
         msx.joy[0] = cfg.padToJoystick ? uint8_t(d | padButtonsJoy) : 0;
     };
 
+    static_assert(view25d::FACTOR == upscale::FACTOR, "2.5D view shares the hd texture");
+    bool view3d = cfg.view3d && texHD;
+    int camera = cfg.view3dCamera;
+    view25d::Params viewParams = view3dParams(cfg, camera);
+
     bool running = true, paused = false, fast = false;
     int frame = 0;
     const double frameMs = 1000.0 / 59.922;
@@ -393,6 +441,19 @@ int main(int argc, char** argv) {
                     if (sc == SDL_SCANCODE_F6) { notify(msx.saveState(statePath) ? "State saved" : "Save failed"); continue; }
                     if (sc == SDL_SCANCODE_F7) { notify(msx.loadState(statePath) ? "State loaded" : "No saved state"); continue; }
                     if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); notify("Reset"); continue; }
+                    if (sc == SDL_SCANCODE_F5) {
+                        if (!texHD) { notify("2.5D view not available"); continue; }
+                        view3d = !view3d;
+                        notify(view3d ? std::string("2.5D view on (camera: ") + view25d::CAMERAS[camera].name + ")"
+                                      : "2.5D view off");
+                        continue;
+                    }
+                    if (sc == SDL_SCANCODE_F4) {
+                        camera = (camera + 1) % view25d::CAMERA_PRESETS;
+                        viewParams = view3dParams(cfg, camera);
+                        notify(std::string("2.5D camera: ") + view25d::CAMERAS[camera].name);
+                        continue;
+                    }
                     if (sc == SDL_SCANCODE_F9) {
                         msx.vdp.spriteLimit = !msx.vdp.spriteLimit;
                         notify(msx.vdp.spriteLimit ? "Sprite limit ON (original flicker)" : "Sprite limit OFF (no flicker)");
@@ -504,8 +565,12 @@ int main(int argc, char** argv) {
 
         // ---- present
         menu.render(msx.vdp.fb, disp);
-        bool hd = filterIdx == FILTER_HD;
-        if (hd) {
+        bool relief = view3d && texHD && !menu.visible;   // the menu is drawn flat
+        bool hd = relief || filterIdx == FILTER_HD;
+        if (relief) {
+            view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hdBuf.data(), viewParams);
+            SDL_UpdateTexture(texHD, nullptr, hdBuf.data(), HD_W * 4);
+        } else if (hd) {
             upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());
             SDL_UpdateTexture(texHD, nullptr, hdBuf.data(), HD_W * 4);
         } else {
