@@ -35,7 +35,7 @@ Esc, Enter, Shift, Ctrl...).
 
 | Key         | Function                                             |
 |-------------|------------------------------------------------------|
-| F4          | 2.5D view: next camera angle (default: steep)        |
+| F4          | 2.5D view: next camera angle (default: above-left)   |
 | F5          | 2.5D view on / off (on by default)                   |
 | F6 / F7     | Save / load state (`hero.state`)                     |
 | F8          | Reset                                                |
@@ -57,9 +57,9 @@ each frame (no game graphics are stored or replaced). Solid rock stands out
 from the cave background, thin scenery stays low, crevices are recessed, and
 the hero and enemies float in front as slabs. Walls cast shadows and darken
 the background around them. F4 cycles the camera: above-left, above,
-above-right, low, steep. The default is 2.5D with the steep camera and the
-`hd` filter, for a more modern look: steep shows the most depth, and its top
-faces make the ledges you land on easy to read. Press F5 for the flat picture
+above-right, low, steep. The default is 2.5D with the above-left camera and the
+`hd` filter, for a more modern look: it shows both the lit top faces of the
+ledges you land on and the left faces of walls. Press F5 for the flat picture
 and F10 to pick the "sharp" filter for the original look. The starting-level
 menu is always shown flat.
 
