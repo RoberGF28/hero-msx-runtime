@@ -14,7 +14,7 @@ Controls:   Arrow keys = move/fly    Space = fire    End = pause (MSX STOP)
 Gamepad:    D-pad/stick = move   A/Y = fire   Start = start game   Back = pause
 
 Hotkeys:    F6/F7 save/load state   F8 reset   F9 sprite flicker on/off
-            F5 2.5D view   F4 camera angle
+            F5 2.5D view (on by default)   F4 camera angle
             F10 filter (hd default; "sharp" is the original look)   F11 or Alt+Enter fullscreen   F12 screenshot
             Tab (hold) fast forward   Pause = pause emulation
 

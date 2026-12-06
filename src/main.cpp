@@ -81,8 +81,8 @@ struct Config {
     std::string padStart = "1", padBack = "STOP";
     bool padToJoystick = true;          // also feed MSX joystick port 1
     bool startMenu = true;              // starting-level menu over the demo loop
-    bool view3d = false;                // 2.5D relief view (F5)
-    int view3dCamera = 0;               // index into view25d::CAMERAS (F4)
+    bool view3d = true;                 // 2.5D relief view (F5)
+    int view3dCamera = 4;               // index into view25d::CAMERAS (F4); 4 = steep
     float view3dDepth = 6.0f;           // wall height in pixels
     bool view3dShadows = true;
 };

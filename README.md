@@ -35,8 +35,8 @@ Esc, Enter, Shift, Ctrl...).
 
 | Key         | Function                                             |
 |-------------|------------------------------------------------------|
-| F4          | 2.5D view: next camera angle                         |
-| F5          | 2.5D view on / off                                   |
+| F4          | 2.5D view: next camera angle (default: steep)        |
+| F5          | 2.5D view on / off (on by default)                   |
 | F6 / F7     | Save / load state (`hero.state`)                     |
 | F8          | Reset                                                |
 | F9          | Toggle the original 4-sprites-per-line limit         |
@@ -50,14 +50,18 @@ The `hd` filter (the default) scales the picture 4x with an edge-smoothing pixel
 upscaler: diagonal staircases become smooth, anti-aliased edges, while straight
 edges, rectangle corners and single dots stay crisp.
 
-## 2.5D view (F5)
+## 2.5D view (F5, on by default)
 
 Turns the flat picture into lit relief, built live from what the game draws
 each frame (no game graphics are stored or replaced). Solid rock stands out
 from the cave background, thin scenery stays low, crevices are recessed, and
 the hero and enemies float in front as slabs. Walls cast shadows and darken
 the background around them. F4 cycles the camera: above-left, above,
-above-right, low, steep. The starting-level menu is always shown flat.
+above-right, low, steep. The default is 2.5D with the steep camera and the
+`hd` filter, for a more modern look: steep shows the most depth, and its top
+faces make the ledges you land on easy to read. Press F5 for the flat picture
+and F10 to pick the "sharp" filter for the original look. The starting-level
+menu is always shown flat.
 
 The filter still applies in 2.5D: with `hd` (the default) the relief follows
 the smoothed outlines and uses the smoothed colours; any other filter gives
