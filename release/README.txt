@@ -1,0 +1,23 @@
+H.E.R.O. MSX runtime - Windows build
+=====================================
+
+This package does NOT contain the game. You need your own copy of the
+H.E.R.O. MSX cartridge ROM.
+
+1. Copy your ROM into this folder and name it  hero.rom
+   (or drag the ROM file onto hero.exe).
+2. Run hero.exe.
+
+Starting-level menu: Up/Down + Enter, or keys 1-5 (Level 1, 5, 9, 13, PRO).
+
+Controls:   Arrow keys = move/fly    Space = fire    End = pause (MSX STOP)
+Gamepad:    D-pad/stick = move   A/Y = fire   Start = start game   Back = pause
+
+Hotkeys:    F6/F7 save/load state   F8 reset   F9 sprite flicker on/off
+            F10 filter   F11 or Alt+Enter fullscreen   F12 screenshot
+            Tab (hold) fast forward   Pause = pause emulation
+
+Settings are stored in hero.ini (created on first run).
+
+SDL2.dll is from the SDL project (https://libsdl.org), zlib license,
+see SDL2-LICENSE.txt.

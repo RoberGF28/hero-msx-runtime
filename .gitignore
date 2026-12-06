@@ -14,3 +14,6 @@ third_party/
 *.state
 screenshot_*.bmp
 hero.ini
+
+# Release packaging output
+dist/
