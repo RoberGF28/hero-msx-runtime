@@ -27,11 +27,11 @@ with `start_menu = 0` in `hero.ini`.
 | Move / fly          | Arrow keys        | D-pad / left stick      |
 | Fire                | Space             | A / Y                   |
 | Pause (in-game)     | End (MSX STOP)    | Back                    |
-| Pause menu          | F1 or Pause       | Start (in game), Guide  |
+| Pause menu          | Esc, F1 or Pause  | Start (in game), Guide  |
 | Rewind (hold)       | Backspace         | LB                      |
 
 Every other PC key is passed to the MSX keyboard (letters, digits, F2–F5,
-Esc, Enter, Shift, Ctrl...).
+Enter, Shift, Ctrl...). Esc opens the pause menu (on the level-select screen it goes back).
 
 ## Hotkeys
 
@@ -40,7 +40,7 @@ Esc, Enter, Shift, Ctrl...).
 | F3          | Modern effects on / off (lighting, living camera, reverb) |
 | F4          | 2.5D view: next camera angle (default: above-left)   |
 | F5          | 2.5D view on / off (on by default)                   |
-| F1, Pause   | Pause menu: settings, save slots, reset, quit        |
+| Esc, F1, Pause | Pause menu: settings, save slots, reset, quit     |
 | F6 / F7     | Save / load the selected slot (slot 1: `hero.state`) |
 | F8          | Reset                                                |
 | F9          | Toggle the original 4-sprites-per-line limit         |
@@ -97,7 +97,7 @@ The runtime keeps the last 10 seconds of play (`rewind_seconds`, 1-60) and
 steps back through them at double speed while the key is held. Release it to
 carry on from that moment. Turn it off with `rewind = 0` or in the pause menu.
 
-## Pause menu (F1, Pause, or Start / Guide on a gamepad)
+## Pause menu (Esc, F1, Pause, or Start / Guide on a gamepad)
 
 Arrows or the d-pad move, Enter / A changes or confirms, Esc / B closes. The menu has:
 

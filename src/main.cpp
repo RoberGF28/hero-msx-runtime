@@ -537,6 +537,19 @@ int main(int argc, char** argv) {
         SDL_SetTextureScaleMode(texMul, SDL_ScaleModeLinear);
         SDL_SetTextureScaleMode(texAdd, SDL_ScaleModeLinear);
     }
+    // "<< REWIND" badge: drawn once into its own texture and laid over the finished
+    // picture, so the filters, the 2.5D relief and the lighting never touch it.
+    const int BADGE_W = ui::textWidth("<< REWIND", 1) + 12, BADGE_H = 16;
+    SDL_Texture* texBadge = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, VDP::FB_W, VDP::FB_H);
+    if (texBadge) {
+        std::vector<uint32_t> badge(size_t(VDP::FB_W) * VDP::FB_H, 0);
+        ui::fillRect(badge.data(), 0, 0, BADGE_W, BADGE_H, 0xC8101018);
+        ui::fillRect(badge.data(), 0, 0, 2, BADGE_H, 0xFFFFD040);
+        ui::drawText(badge.data(), 6, 3, "<< REWIND", 1, 0xFFFFD040);
+        SDL_UpdateTexture(texBadge, nullptr, badge.data(), VDP::FB_W * 4);
+        SDL_SetTextureBlendMode(texBadge, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(texBadge, SDL_ScaleModeNearest);
+    }
     std::vector<uint32_t> hdBuf(size_t(HD_W) * HD_H);
     std::vector<uint32_t> smoothBuf(size_t(HD_W) * HD_H);   // hd colours feeding the 2.5D view
     std::vector<int32_t> ownerBuf(size_t(HD_W) * HD_H);
@@ -786,7 +799,11 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (down && !ev.key.repeat) {
-                    if (sc == SDL_SCANCODE_F1 || sc == SDL_SCANCODE_PAUSE) { openPauseMenu(); continue; }
+                    // Esc opens the pause menu, except on the level-select screen where it goes back.
+                    if (sc == SDL_SCANCODE_F1 || sc == SDL_SCANCODE_PAUSE || (sc == SDL_SCANCODE_ESCAPE && !menu.visible)) {
+                        openPauseMenu();
+                        continue;
+                    }
                     bool alt = ev.key.keysym.mod & KMOD_ALT;
                     if (sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN)) {
                         cfg.fullscreen = !cfg.fullscreen;
@@ -992,10 +1009,6 @@ int main(int argc, char** argv) {
             pmenu.render(msx.vdp.fb, disp, opts, slots);
         } else {
             menu.render(msx.vdp.fb, disp);
-            if (rewindingNow) {
-                ui::fillRect(disp, 10, 10, 10 + ui::textWidth("<< REWIND", 1) + 6, 21, 0xC0000000);
-                ui::drawText(disp, 13, 12, "<< REWIND", 1, 0xFFFFD040);
-            }
         }
         bool overlay = menu.visible || pmenu.open;   // menus are drawn flat, without effects
         bool relief = view3d && texHD && !overlay;
@@ -1068,6 +1081,26 @@ int main(int argc, char** argv) {
         if (paused) {
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
             SDL_RenderFillRect(ren, &dst);
+        }
+        if (rewindingNow && texBadge) {
+            // Badge in the top-left corner of the play area, with a bar showing the history left.
+            double sx = double(dst.w) / VDP::FB_W, sy = double(dst.h) / VDP::FB_H;
+            auto toScreen = [&](double x, double y, double w, double h) {
+                return SDL_Rect{dst.x + int(x * sx), dst.y + int(y * sy), std::max(1, int(w * sx)), std::max(1, int(h * sy))};
+            };
+            const double bx = 14, by = 14;
+            SDL_Rect src{0, 0, BADGE_W, BADGE_H};
+            SDL_Rect at = toScreen(bx, by, BADGE_W, BADGE_H);
+            SDL_RenderCopy(ren, texBadge, &src, &at);
+            double left = std::min(1.0, rewinder.frames() / double(cfg.rewindSeconds * 60));
+            double barW = BADGE_W - 12;
+            SDL_Rect track = toScreen(bx + 6, by + 12, barW, 1);
+            SDL_Rect fill = toScreen(bx + 6, by + 12, barW * left, 1);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 80, 80, 90, 255);
+            SDL_RenderFillRect(ren, &track);
+            SDL_SetRenderDrawColor(ren, 255, 208, 64, 255);
+            SDL_RenderFillRect(ren, &fill);
         }
         Uint64 tPresent = SDL_GetPerformanceCounter();
         SDL_RenderPresent(ren);
@@ -1144,6 +1177,7 @@ int main(int argc, char** argv) {
     if (texHD) SDL_DestroyTexture(texHD);
     if (texMul) SDL_DestroyTexture(texMul);
     if (texAdd) SDL_DestroyTexture(texAdd);
+    if (texBadge) SDL_DestroyTexture(texBadge);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

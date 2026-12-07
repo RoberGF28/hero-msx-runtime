@@ -14,7 +14,7 @@ Controls:   Arrow keys = move/fly    Space = fire    End = pause (MSX STOP)
 Gamepad:    D-pad/stick = move   A/Y = fire   Start = start game   Back = pause
             Start (in game) or Guide = pause menu   LB (hold) = rewind
 
-Hotkeys:    F1 or Pause = pause menu (settings, 4 save slots with thumbnails, reset, quit)
+Hotkeys:    Esc, F1 or Pause = pause menu (settings, 4 save slots with thumbnails, reset, quit)
             Backspace (hold) rewind up to 10 seconds
             F6/F7 save/load the selected slot   F8 reset   F9 sprite flicker on/off
             F5 2.5D view (on by default)   F4 camera angle   F3 modern effects
