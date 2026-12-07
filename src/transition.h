@@ -4,7 +4,8 @@
 // about 17 frames while the hero is hidden, then the hero reappears at the
 // opposite edge. This watches for that pattern and:
 //   1. freezes the picture on the last clean frame while the game redraws,
-//   2. slides from that frame to the live new screen (the game keeps running),
+//   2. as soon as the redraw settles, slides from that frame to the live new
+//      screen in a tenth of a second (the game keeps running),
 //   3. gives up and shows the live picture if the pattern doesn't complete
 //      (a death or respawn, or something happening near an edge).
 // Only the play area moves; the status bar stays still.

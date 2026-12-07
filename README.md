@@ -88,7 +88,7 @@ F3 switches all three on or off together; each also has its own setting.
 
 When the hero leaves a screen, the runtime holds the last picture while the
 game redraws the next room, then slides the new room in from the side the hero
-left by (about a quarter of a second). Deaths, dynamite flashes and fast
+left by, as soon as the room is drawn (a tenth of a second). Deaths, dynamite flashes and fast
 forward don't trigger it. Turn it off with `transitions = 0`.
 
 ## Rewind (hold Backspace or LB)

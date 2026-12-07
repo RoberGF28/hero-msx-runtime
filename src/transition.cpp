@@ -15,9 +15,9 @@ constexpr float ENTER_TOP = 40, ENTER_BOTTOM = 110, ENTER_LEFT = 40, ENTER_RIGHT
 
 // A redraw starts with small changes; a dynamite flash changes ~30% at once.
 constexpr double REDRAW_MIN = 1.0, REDRAW_MAX = 15.0;   // percent of the play area per frame
-constexpr int HIDE_WITHIN = 10;     // frames for the hero to vanish once frozen
+constexpr int HIDE_WITHIN = 7;      // frames for the hero to vanish once frozen
 constexpr int GIVE_UP = 60;         // frames before abandoning a freeze
-constexpr int SLIDE_FRAMES = 14;    // about a quarter of a second
+constexpr int SLIDE_FRAMES = 6;     // a tenth of a second: quick enough to keep up with the hero
 
 float easeOut(float x) { return 1.0f - (1.0f - x) * (1.0f - x) * (1.0f - x); }
 }
@@ -60,6 +60,10 @@ void ScreenTransition::observe(const uint32_t* fb, const fx::Hero& hero) {
     case FROZEN:
         frames++;
         if (!hero.visible) {
+            // The room is redrawn by the time the picture settles; the game then draws
+            // the hero coming in from the edge (partly off screen, so not found yet).
+            // Slide right away instead of waiting for the hero to be fully visible.
+            if (heroHid && change < REDRAW_MIN) { state = SLIDING; t = 0; }
             heroHid = true;
         } else if (heroHid) {
             bool entered = (dir == DOWN && hero.y <= ENTER_TOP) || (dir == UP && hero.y >= ENTER_BOTTOM) ||
