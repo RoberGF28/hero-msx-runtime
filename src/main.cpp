@@ -20,6 +20,7 @@
 #include "transition.h"
 #include "events.h"
 #include "particles.h"
+#include "ambient.h"
 #include "rewind.h"
 #include "pausemenu.h"
 #include "ui.h"
@@ -82,6 +83,7 @@ struct Config {
     std::string filter = "hd";          // sharp | smooth | scanlines | crt | hd
     bool integerScale = true;
     bool aspect43 = false;
+    bool widescreen = true;             // 16:9: open a wide window and fill the sides with a blurred glow
     bool spriteLimit = false;           // false = no sprite dropout / flicker
     int volume = 70;
     // gamepad -> MSX mapping
@@ -128,6 +130,7 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "filter") c.filter = v;
         else if (k == "integer_scale") c.integerScale = b;
         else if (k == "aspect_4_3") c.aspect43 = b;
+        else if (k == "widescreen") c.widescreen = b;
         else if (k == "sprite_limit") c.spriteLimit = b;
         else if (k == "volume") c.volume = std::clamp(std::atoi(v.c_str()), 0, 100);
         else if (k == "pad_a") c.padA = v;
@@ -169,6 +172,8 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "integer_scale = " << (c.integerScale ? 1 : 0) << "\n"
          "# 1 = stretch to 4:3 like a TV, 0 = square pixels\n"
          "aspect_4_3 = " << (c.aspect43 ? 1 : 0) << "\n"
+         "# 1 = 16:9 window, the sides filled with a soft glow of the picture; 0 = black bars\n"
+         "widescreen = " << (c.widescreen ? 1 : 0) << "\n"
          "# 1 = original hardware limit of 4 sprites per line (causes flicker/dropout)\n"
          "sprite_limit = " << (c.spriteLimit ? 1 : 0) << "\n"
          "volume = " << c.volume << "\n"
@@ -583,7 +588,7 @@ int main(int argc, char** argv) {
     if (fileExists(mapPath)) SDL_GameControllerAddMappingsFromFile(mapPath.c_str());
 
     SDL_Window* win = SDL_CreateWindow("H.E.R.O.", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       VDP::FB_W * cfg.scale, VDP::FB_H * cfg.scale,
+                                       cfg.widescreen ? VDP::FB_H * cfg.scale * 16 / 9 : VDP::FB_W * cfg.scale, VDP::FB_H * cfg.scale,
                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
                                            (cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
@@ -629,6 +634,13 @@ int main(int argc, char** argv) {
         SDL_UpdateTexture(texSoft, nullptr, dot.data(), SOFT * 4);
         SDL_SetTextureScaleMode(texSoft, SDL_ScaleModeLinear);
     }
+    // Widescreen side glow: small, stretched with bilinear filtering, dimmed and cooled.
+    SDL_Texture* texAmb = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, ambient::W, ambient::H);
+    if (texAmb) {
+        SDL_SetTextureScaleMode(texAmb, SDL_ScaleModeLinear);
+        SDL_SetTextureColorMod(texAmb, 128, 128, 142);
+    }
+    ambient::Glow ambientGlow;
     std::vector<uint32_t> hdBuf(size_t(HD_W) * HD_H);
     std::vector<uint32_t> smoothBuf(size_t(HD_W) * HD_H);   // hd colours feeding the 2.5D view
     std::vector<int32_t> ownerBuf(size_t(HD_W) * HD_H);
@@ -820,6 +832,7 @@ int main(int argc, char** argv) {
         opts.fullscreen = cfg.fullscreen;
         opts.rewind = rewindOn;
         opts.rumble = cfg.rumble;
+        opts.widescreen = cfg.widescreen;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -838,6 +851,16 @@ int main(int argc, char** argv) {
         }
         if (cfg.rumble && !opts.rumble && pad) SDL_GameControllerRumble(pad, 0, 0, 0);   // stop any rumble now
         cfg.rumble = opts.rumble;
+        if (cfg.widescreen != opts.widescreen) {
+            cfg.widescreen = opts.widescreen;
+            // A window (not fullscreen) changes shape to match: same height, 16:9 or the picture's own width.
+            Uint32 flags = SDL_GetWindowFlags(win);
+            if (!(flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MAXIMIZED))) {
+                int w, h;
+                SDL_GetWindowSize(win, &w, &h);
+                SDL_SetWindowSize(win, cfg.widescreen ? h * 16 / 9 : h * VDP::FB_W / VDP::FB_H, h);
+            }
+        }
         cfg.reverbAmount = opts.reverb;
         audioFx.amount = cfg.reverbAmount / 100.0f;
         audioFx.enabled = modernFx && cfg.reverb;
@@ -1192,6 +1215,7 @@ int main(int argc, char** argv) {
         dst.x = (ww - dst.w) / 2;
         dst.y = (wh - dst.h) / 2;
         const double sx = double(dst.w) / VDP::FB_W, sy = double(dst.h) / VDP::FB_H;   // screen pixels per framebuffer pixel
+        const SDL_Rect still = dst;   // where the picture sits, before any shake
         if (shake > 0.05f && !overlay && !rewindingNow) {
             // Jolt the picture a little; a new direction every frame.
             auto r = [&]() { shakeSeed = shakeSeed * 1664525u + 1013904223u; return (shakeSeed >> 8) / 8388608.0f - 1.0f; };
@@ -1200,6 +1224,33 @@ int main(int argc, char** argv) {
         }
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
+        if (cfg.widescreen && texAmb && (ww - still.w > 8 || wh - still.h > 8)) {
+            // Widescreen: the free space around the picture glows with a blurred,
+            // dimmed copy of it, enlarged to cover the whole window.
+            ambientGlow.update(disp);
+            SDL_UpdateTexture(texAmb, nullptr, ambientGlow.image(), ambient::W * 4);
+            double k = std::max(double(ww) / still.w, double(wh) / still.h) * 1.04;   // a little extra hides the edges
+            SDL_Rect cover;
+            cover.w = int(still.w * k);
+            cover.h = int(still.h * k);
+            cover.x = still.x + still.w / 2 - cover.w / 2;
+            cover.y = still.y + still.h / 2 - cover.h / 2;
+            SDL_RenderCopy(ren, texAmb, nullptr, &cover);
+            // A soft shadow just outside the picture's sides, so it stands out from the glow.
+            float edge = float(still.w) * 0.06f, top = float(still.y), bottom = float(still.y + still.h);
+            SDL_Color dark{0, 0, 0, 170}, clear{0, 0, 0, 0};
+            float lx = float(still.x), rx = float(still.x + still.w);
+            SDL_Vertex v[8] = {
+                {{lx - edge, top}, clear, {0, 0}}, {{lx, top}, dark, {0, 0}}, {{lx, bottom}, dark, {0, 0}}, {{lx - edge, bottom}, clear, {0, 0}},
+                {{rx, top}, dark, {0, 0}}, {{rx + edge, top}, clear, {0, 0}}, {{rx + edge, bottom}, clear, {0, 0}}, {{rx, bottom}, dark, {0, 0}},
+            };
+            const int idx[12] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_RenderGeometry(ren, nullptr, v, 8, idx, 12);
+            // Behind the picture itself (seen while it shakes): plain black.
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderFillRect(ren, &still);
+        }
         SDL_RenderCopy(ren, hd ? texHD : tex, nullptr, &dst);
         if (lit) {
             SDL_RenderCopy(ren, texMul, nullptr, &dst);
@@ -1358,6 +1409,7 @@ int main(int argc, char** argv) {
     if (texAdd) SDL_DestroyTexture(texAdd);
     if (texBadge) SDL_DestroyTexture(texBadge);
     if (texSoft) SDL_DestroyTexture(texSoft);
+    if (texAmb) SDL_DestroyTexture(texAmb);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

@@ -95,6 +95,15 @@ kills, and deaths (`rumble = 0` or the pause menu turns it off).
 The particles are made from what the game draws at that moment (the rock and
 enemy pieces are their own pixels), so nothing from the game is stored.
 
+## Widescreen 16:9 (on by default)
+
+The game only ever draws one 4:3-shaped screen, so the runtime keeps it centred
+at its true shape and fills the sides of a 16:9 window or screen with a soft,
+blurred, dimmed glow of the live picture (with a gentle shadow at the edges).
+The glow follows the action: the cave's colours, explosions and lighting changes
+all spill gently into it. The window opens at 16:9; turn it off with
+`widescreen = 0` or in the pause menu to get the classic shape with black bars.
+
 ## Screen transitions
 
 When the hero leaves a screen, the runtime holds the last picture while the
@@ -115,14 +124,15 @@ Arrows or the d-pad move, Enter / A changes or confirms, Esc / B closes. The men
 - **Four save slots**, each shown with a thumbnail of the moment it was saved.
   F6 / F7 save and load whichever slot is selected here.
 - **Settings**: 2.5D view, camera, filter, effects, rumble, rewind, reverb, volume,
-  fullscreen. Changes apply right away and last until you quit; set the
+  fullscreen, widescreen.
+  Changes apply right away and last until you quit; set the
   defaults in `hero.ini`.
 - **Reset game** and **Quit**.
 
 ## Settings (`hero.ini`)
 
 Created on first run. Options: window `scale`, `fullscreen`, `filter`,
-`integer_scale`, `aspect_4_3`, `sprite_limit`, `volume`, `view_3d`,
+`integer_scale`, `aspect_4_3`, `widescreen`, `sprite_limit`, `volume`, `view_3d`,
 `view_3d_camera` (0-4), `view_3d_depth` (wall height in pixels, 1-16),
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
 (0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), `particles`,
@@ -163,3 +173,4 @@ No ROM is included in this repository; supply your own.
 - `src/ui.cpp` – the runtime's own pixel font and drawing helpers
 - `src/events.cpp` – spots explosions, kills, deaths and laser hits in the running game
 - `src/particles.cpp` – sparks, smoke, rubble and embers
+- `src/ambient.cpp` – the blurred glow that fills the sides in widescreen

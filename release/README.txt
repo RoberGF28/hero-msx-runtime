@@ -23,6 +23,9 @@ Hotkeys:    Esc, F1 or Pause = pause menu (settings, 4 save slots with thumbnail
             F10 filter (hd default; "sharp" is the original look)   F11 or Alt+Enter fullscreen   F12 screenshot
             Tab (hold) fast forward
 
+Widescreen: the window is 16:9 with a soft glow at the sides (pause menu or
+            widescreen = 0 in hero.ini for black bars).
+
 Settings are stored in hero.ini (created on first run).
 
 SDL2.dll is from the SDL project (https://libsdl.org), zlib license,

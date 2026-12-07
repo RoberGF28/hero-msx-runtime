@@ -8,9 +8,9 @@
 
 namespace {
 
-enum Item { I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_VIEW3D, I_CAMERA, I_FILTER, I_EFFECTS, I_RUMBLE, I_REWIND, I_REVERB, I_VOLUME, I_FULLSCREEN, I_RESET, I_QUIT, COUNT };
+enum Item { I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_VIEW3D, I_CAMERA, I_FILTER, I_EFFECTS, I_RUMBLE, I_REWIND, I_REVERB, I_VOLUME, I_FULLSCREEN, I_WIDESCREEN, I_RESET, I_QUIT, COUNT };
 const char* const LABELS[COUNT] = {"RESUME", "SAVE SLOT", "SAVE GAME", "LOAD GAME", "2.5D VIEW", "CAMERA", "FILTER",
-                                   "EFFECTS", "RUMBLE", "REWIND", "REVERB", "VOLUME", "FULLSCREEN", "RESET GAME", "QUIT"};
+                                   "EFFECTS", "RUMBLE", "REWIND", "REVERB", "VOLUME", "FULLSCREEN", "WIDESCREEN", "RESET GAME", "QUIT"};
 
 std::string upper(const char* s) {
     std::string r = s ? s : "";
@@ -44,6 +44,7 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_REVERB: o.reverb = std::clamp(o.reverb + step * 5, 0, 100); return CHANGED;
     case I_VOLUME: o.volume = std::clamp(o.volume + step * 5, 0, 100); return CHANGED;
     case I_FULLSCREEN: o.fullscreen = !o.fullscreen; return CHANGED;
+    case I_WIDESCREEN: o.widescreen = !o.widescreen; return CHANGED;
     case I_RESET: return k == OK ? RESET : NONE;
     case I_QUIT: return k == OK ? QUIT : NONE;
     }
@@ -62,7 +63,7 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
     const char* title = "PAUSED";
     ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(title, 2) / 2, y0 + 6, title, 2, 0xFFFFFFFF);
 
-    const int labelX = x0 + 16, valueX = x0 + 96, rowY = y0 + 28, rowH = 10;
+    const int labelX = x0 + 16, valueX = x0 + 96, rowY = y0 + 27, rowH = 9;
     for (int i = 0; i < COUNT; i++) {
         int y = rowY + i * rowH;
         bool on = i == sel;
@@ -83,6 +84,7 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
         case I_REVERB: std::snprintf(buf, sizeof(buf), "%d%%", o.reverb); v = buf; break;
         case I_VOLUME: std::snprintf(buf, sizeof(buf), "%d%%", o.volume); v = buf; break;
         case I_FULLSCREEN: v = o.fullscreen ? "ON" : "OFF"; break;
+        case I_WIDESCREEN: v = o.widescreen ? "16:9" : "OFF"; break;
         default: break;
         }
         if (!v.empty()) ui::drawText(dst, valueX, y, v.c_str(), 1, on ? 0xFFFFFFFF : 0xFF909090);
