@@ -18,6 +18,8 @@
 #include "fx.h"
 #include "audiofx.h"
 #include "transition.h"
+#include "events.h"
+#include "particles.h"
 #include "rewind.h"
 #include "pausemenu.h"
 #include "ui.h"
@@ -99,6 +101,9 @@ struct Config {
     bool transitions = true;            // slide between screens
     bool rewind = true;                 // hold Backspace / left shoulder to rewind
     int rewindSeconds = 10;
+    bool particles = true;              // sparks, debris, smoke, embers (part of the modern effects)
+    bool screenShake = true;            // explosions and deaths shake the picture (modern effects)
+    bool rumble = true;                 // gamepad rumble on explosions, kills and deaths
 };
 
 static std::string trim(const std::string& s) {
@@ -144,6 +149,9 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "transitions") c.transitions = b;
         else if (k == "rewind") c.rewind = b;
         else if (k == "rewind_seconds") c.rewindSeconds = std::clamp(std::atoi(v.c_str()), 1, 60);
+        else if (k == "particles") c.particles = b;
+        else if (k == "screen_shake") c.screenShake = b;
+        else if (k == "rumble") c.rumble = b;
     }
 }
 
@@ -188,15 +196,26 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "transitions = " << (c.transitions ? 1 : 0) << "\n"
          "# Hold Backspace (or the left shoulder button) to rewind; history in seconds (1..60, about 5 MB each)\n"
          "rewind = " << (c.rewind ? 1 : 0) << "\n"
-         "rewind_seconds = " << c.rewindSeconds << "\n";
+         "rewind_seconds = " << c.rewindSeconds << "\n"
+         "# Particles (sparks, debris, smoke, embers) and screen shake; F3 toggles them with the other effects\n"
+         "particles = " << (c.particles ? 1 : 0) << "\n"
+         "screen_shake = " << (c.screenShake ? 1 : 0) << "\n"
+         "# Gamepad rumble on explosions, enemy kills and deaths\n"
+         "rumble = " << (c.rumble ? 1 : 0) << "\n";
 }
 
 // The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
 static fx::Hero findHero(const MSX& msx) {
     fx::Hero h;
     uint16_t sat = uint16_t(msx.vdp.s.reg[5] << 7);
+    auto parked = [](int y) { return y >= 0xC0 && y != 0xFF; };   // off screen (0xFF means one line above the top)
     int y = msx.vdp.peekVram(uint16_t(sat + 8 * 4)), x = msx.vdp.peekVram(uint16_t(sat + 8 * 4 + 1));
-    if (y >= 0xC0 && y != 0xFF) return h;   // parked off screen (0xFF means one line above the top)
+    if (parked(y)) {
+        // Plane 8 is parked while the laser fires; plane 9 shares its position.
+        y = msx.vdp.peekVram(uint16_t(sat + 9 * 4));
+        x = msx.vdp.peekVram(uint16_t(sat + 9 * 4 + 1));
+    }
+    if (parked(y)) return h;
     if (y == 0xFF) y = -1;
     h.visible = true;
     h.x = float(VDP::BORDER_X + x + 8);
@@ -292,8 +311,13 @@ int main(int argc, char** argv) {
     bool perfLog = false;
     bool dumpSprites = false;
     bool traceHero = false;
+    bool traceSprites = false;   // --trace-sprites: every frame, the planes that are on screen
+    bool traceEvents = false;    // --trace-events: print what events::Watcher spots
     int shotFrom = 0, rewindTest = 0;
     std::string menuShotPath;
+    std::vector<int> watchAddrs;   // --watch C031,C02C: print these RAM bytes every frame
+    int windowShotFrame = -1;      // --window-shot N out.bmp: save the rendered window at emulated frame N
+    std::string windowShotPath;
     long traceCount = 0;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -312,9 +336,17 @@ int main(int argc, char** argv) {
         else if (a == "--perf") perfLog = true;
         else if (a == "--dump-sprites") dumpSprites = true;
         else if (a == "--trace-hero") traceHero = true;
+        else if (a == "--trace-sprites") traceSprites = true;
+        else if (a == "--trace-events") traceEvents = true;
+        else if (a == "--window-shot") { windowShotFrame = std::atoi(next().c_str()); windowShotPath = next(); }
         else if (a == "--shot-from") shotFrom = std::atoi(next().c_str());
         else if (a == "--rewind-test") rewindTest = std::atoi(next().c_str());
         else if (a == "--menu-shot") menuShotPath = next();
+        else if (a == "--watch") {
+            std::stringstream ws(next());
+            std::string h;
+            while (std::getline(ws, h, ',')) watchAddrs.push_back(int(std::strtol(h.c_str(), nullptr, 16)));
+        }
         else if (a == "--trace") traceCount = std::atol(next().c_str());
         else if (a == "--sprite-limit") cfg.spriteLimit = true;
         else romArg = a;
@@ -365,6 +397,9 @@ int main(int argc, char** argv) {
         std::vector<float> audioOut;   // interleaved stereo
         AudioFX headlessFx;
         ScreenTransition htrans;
+        events::Watcher hwatch;
+        particles::System hparts;
+        hparts.embers = cfg.particles;
         Rewind headlessRewind;
         if (rewindTest) headlessRewind.setCapacity(rewindTest);
         headlessFx.enabled = cfg.reverb;
@@ -384,6 +419,33 @@ int main(int argc, char** argv) {
                 std::printf("frame %4d hero %s %5.0f %5.0f  play changed %5.1f%%\n", f, h.visible ? "at" : "--", h.x, h.y,
                             100.0 * changed / total);
             }
+            hwatch.observe(msx, findHero(msx));
+            if (cfg.particles) {
+                for (const events::Event& e : hwatch.events) hparts.spawn(e);
+                hparts.step(msx.vdp.layer, msx.vdp.colorIndex);
+            }
+            if (traceEvents)
+                for (const events::Event& e : hwatch.events) {
+                    static const char* const names[] = {"explosion", "wall debris", "enemy hit", "enemy kill", "death", "laser spark", "screen change"};
+                    std::printf("frame %4d  %-13s at %5.1f,%5.1f  pixels %zu\n", f, names[e.type], e.x, e.y, e.pixels.size());
+                }
+            if (traceSprites) {
+                uint16_t sat = uint16_t(msx.vdp.s.reg[5] << 7);
+                std::printf("frame %4d", f);
+                for (int n = 0; n < 16; n++) {
+                    uint8_t y = msx.vdp.peekVram(uint16_t(sat + n * 4));
+                    if (y == 0xD0) break;
+                    if (y >= 0xC0 && y < 0xE0) continue;   // parked off screen
+                    std::printf("  %d:%d,%d p%d c%d", n, msx.vdp.peekVram(uint16_t(sat + n * 4 + 1)), y,
+                                msx.vdp.peekVram(uint16_t(sat + n * 4 + 2)), msx.vdp.peekVram(uint16_t(sat + n * 4 + 3)) & 15);
+                }
+                std::printf("\n");
+            }
+            if (!watchAddrs.empty()) {
+                std::printf("frame %4d", f);
+                for (int a : watchAddrs) std::printf("  %04X=%3d", a, msx.ramData()[a & 0xFFFF]);
+                std::printf("\n");
+            }
             if (!wavPath.empty()) headlessFx.process(msx.psg.samples.data(), int(msx.psg.samples.size()), audioOut);
             msx.psg.samples.clear();
             if (rewindTest) headlessRewind.push(msx);
@@ -392,6 +454,7 @@ int main(int argc, char** argv) {
             htrans.enabled = cfg.transitions;
             htrans.observe(msx.vdp.fb, findHero(msx));
             if (!menu.visible) htrans.process(disp, 1);
+            if (!menu.visible && !htrans.active()) hparts.render(disp, 1, 0, 0);
             if (shotEvery && !shotPath.empty() && f >= shotFrom && f % shotEvery == shotEvery - 1) {
                 char buf[512];
                 std::snprintf(buf, sizeof(buf), "%s_%05d.bmp", shotPath.c_str(), f + 1);
@@ -434,6 +497,7 @@ int main(int argc, char** argv) {
                 fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, findHero(msx), fs);
                 fx::apply(hd.data(), upscale::FACTOR);
             }
+            if (cfg.particles) hparts.render(hd.data(), upscale::FACTOR, 0, 0);
             saveBMP(hd.data(), hdShotPath, VDP::FB_W * upscale::FACTOR, VDP::FB_H * upscale::FACTOR);
         }
         if (!shot3dPath.empty()) {
@@ -476,6 +540,7 @@ int main(int argc, char** argv) {
                 std::printf("lighting: build %.2f ms, apply %.2f ms (hero %s at %.0f,%.0f)\n", msBuild, msApply,
                             hero.visible ? "visible" : "hidden", hero.x, hero.y);
             }
+            if (cfg.particles) hparts.render(img.data(), F, vp.kx, vp.ky);
             saveBMP(img.data(), shot3dPath, VDP::FB_W * F, VDP::FB_H * F);
         }
         if (!ramPath.empty()) { std::ofstream r(ramPath, std::ios::binary); r.write((const char*)msx.ramData() + 0xC000, 0x2000); }
@@ -550,6 +615,20 @@ int main(int argc, char** argv) {
         SDL_SetTextureBlendMode(texBadge, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(texBadge, SDL_ScaleModeNearest);
     }
+    // Soft round dot for glowing particles and smoke (white; the particle colour is applied per vertex).
+    const int SOFT = 32;
+    SDL_Texture* texSoft = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, SOFT, SOFT);
+    if (texSoft) {
+        std::vector<uint32_t> dot(size_t(SOFT) * SOFT);
+        for (int y = 0; y < SOFT; y++)
+            for (int x = 0; x < SOFT; x++) {
+                float dx = (x + 0.5f) / (SOFT / 2.0f) - 1, dy = (y + 0.5f) / (SOFT / 2.0f) - 1;
+                float d = std::min(1.0f, std::sqrt(dx * dx + dy * dy));
+                dot[size_t(y) * SOFT + x] = (uint32_t((1 - d) * (1 - d) * 255.0f + 0.5f) << 24) | 0xFFFFFF;
+            }
+        SDL_UpdateTexture(texSoft, nullptr, dot.data(), SOFT * 4);
+        SDL_SetTextureScaleMode(texSoft, SDL_ScaleModeLinear);
+    }
     std::vector<uint32_t> hdBuf(size_t(HD_W) * HD_H);
     std::vector<uint32_t> smoothBuf(size_t(HD_W) * HD_H);   // hd colours feeding the 2.5D view
     std::vector<int32_t> ownerBuf(size_t(HD_W) * HD_H);
@@ -609,9 +688,46 @@ int main(int argc, char** argv) {
     bool view3d = cfg.view3d && texHD;
     int camera = cfg.view3dCamera;
     view25d::Params viewParams = view3dParams(cfg, camera);
-    bool modernFx = cfg.lighting || cfg.livingCamera || cfg.reverb;   // F3 toggles all of them
+    bool modernFx = cfg.lighting || cfg.livingCamera || cfg.reverb || cfg.particles || cfg.screenShake;   // F3 toggles all of them
     LivingCamera livingCam;
     fx::Settings fxSettings;
+
+    // ---- particles, screen shake, rumble (driven by events the watcher spots)
+    events::Watcher watcher;
+    particles::System parts;
+    float shake = 0;                  // current shake strength, framebuffer pixels
+    uint32_t shakeSeed = 0x2545F491u;
+    std::vector<particles::Quad> quads;
+    std::vector<SDL_Vertex> vGlow, vSmoke, vSolid;
+    std::vector<int> quadIndex;
+    auto rumble = [&](Uint16 low, Uint16 high, Uint32 ms) {
+        if (pad && cfg.rumble) SDL_GameControllerRumble(pad, low, high, ms);
+    };
+    auto react = [&](const events::Event& e) {
+        bool fxOn = modernFx && cfg.screenShake;
+        switch (e.type) {
+        case events::Event::EXPLOSION:
+            rumble(0xB000, 0xFFFF, 320);
+            if (fxOn) shake = std::max(shake, 3.0f);
+            break;
+        case events::Event::WALL_DEBRIS: rumble(0x6000, 0x3000, 180); break;
+        case events::Event::ENEMY_HIT: rumble(0x1800, 0x4000, 60); break;
+        case events::Event::ENEMY_KILL:
+            rumble(0x5000, 0x7000, 140);
+            if (fxOn) shake = std::max(shake, 1.0f);
+            break;
+        case events::Event::DEATH:
+            rumble(0xFFFF, 0x6000, 450);
+            if (fxOn) shake = std::max(shake, 2.2f);
+            break;
+        default: break;
+        }
+    };
+    auto effectsReset = [&]() {   // after a jump in time: nothing carries over
+        watcher.reset();
+        parts.clear();
+        shake = 0;
+    };
 
     bool running = true, paused = false, fast = false;
     int frame = 0;
@@ -682,6 +798,7 @@ int main(int argc, char** argv) {
         msx.vdp.redraw();
         rewinder.clear();
         trans.cancel();
+        effectsReset();
         livingCam.primed = false;
         return true;
     };
@@ -702,6 +819,7 @@ int main(int argc, char** argv) {
         opts.volume = cfg.volume;
         opts.fullscreen = cfg.fullscreen;
         opts.rewind = rewindOn;
+        opts.rumble = cfg.rumble;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -714,9 +832,12 @@ int main(int argc, char** argv) {
         if (filterIdx == FILTER_HD && !texHD) filterIdx = 0;
         if (modernFx != opts.effects) {
             modernFx = opts.effects;
-            if (modernFx && !cfg.lighting && !cfg.livingCamera && !cfg.reverb) cfg.lighting = cfg.livingCamera = cfg.reverb = true;
+            if (modernFx && !cfg.lighting && !cfg.livingCamera && !cfg.reverb && !cfg.particles && !cfg.screenShake)
+                cfg.lighting = cfg.livingCamera = cfg.reverb = cfg.particles = cfg.screenShake = true;
             livingCam.primed = false;
         }
+        if (cfg.rumble && !opts.rumble && pad) SDL_GameControllerRumble(pad, 0, 0, 0);   // stop any rumble now
+        cfg.rumble = opts.rumble;
         cfg.reverbAmount = opts.reverb;
         audioFx.amount = cfg.reverbAmount / 100.0f;
         audioFx.enabled = modernFx && cfg.reverb;
@@ -746,7 +867,7 @@ int main(int argc, char** argv) {
             else pmenu.status = "SLOT IS EMPTY";
             break;
         case PauseMenu::RESET:
-            msx.reset(); menu.reset(); rewinder.clear(); trans.cancel();
+            msx.reset(); menu.reset(); rewinder.clear(); trans.cancel(); effectsReset();
             pmenu.open = false;
             notify("Reset");
             break;
@@ -819,7 +940,7 @@ int main(int argc, char** argv) {
                                                    : "Slot " + std::to_string(opts.slot + 1) + " is empty");
                         continue;
                     }
-                    if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); notify("Reset"); continue; }
+                    if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); effectsReset(); notify("Reset"); continue; }
                     if (sc == SDL_SCANCODE_F5) {
                         if (!texHD) { notify("2.5D view not available"); continue; }
                         view3d = !view3d;
@@ -828,12 +949,12 @@ int main(int argc, char** argv) {
                         continue;
                     }
                     if (sc == SDL_SCANCODE_F3) {
-                        if (!modernFx && !cfg.lighting && !cfg.livingCamera && !cfg.reverb)
-                            cfg.lighting = cfg.livingCamera = cfg.reverb = true;   // all were off in hero.ini
+                        if (!modernFx && !cfg.lighting && !cfg.livingCamera && !cfg.reverb && !cfg.particles && !cfg.screenShake)
+                            cfg.lighting = cfg.livingCamera = cfg.reverb = cfg.particles = cfg.screenShake = true;   // all were off in hero.ini
                         modernFx = !modernFx;
                         audioFx.enabled = modernFx && cfg.reverb;
                         livingCam.primed = false;
-                        notify(modernFx ? "Modern effects on (lighting, living camera, reverb)" : "Modern effects off");
+                        notify(modernFx ? "Modern effects on (lighting, particles, living camera, reverb)" : "Modern effects off");
                         continue;
                     }
                     if (sc == SDL_SCANCODE_F4) {
@@ -979,14 +1100,26 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 2; i++) any |= rewinder.pop(msx);
             if (!any && !rewindEmptyShown) { notify("Rewind: no more history"); rewindEmptyShown = true; }
             trans.cancel();
+            effectsReset();
             livingCam.primed = false;
         } else if (!paused && !pmenu.open) {
             rewindEmptyShown = false;
             int runs = fast ? 4 : 1;
             for (int i = 0; i < runs; i++) {
+                if (!events.empty()) applyScript(frame);   // --input also drives the window (testing)
                 menu.frame(msx);
                 msx.runFrame();
                 if (rewindOn) rewinder.push(msx);
+                // Particles, shake and rumble follow the game frame by frame.
+                watcher.observe(msx, findHero(msx));
+                bool particlesOn = modernFx && cfg.particles;
+                for (const events::Event& e : watcher.events) {
+                    if (particlesOn) parts.spawn(e);
+                    react(e);
+                }
+                if (particlesOn) parts.step(msx.vdp.layer, msx.vdp.colorIndex);
+                else parts.clear();
+                shake = shake > 0.05f ? shake * 0.85f : 0.0f;
                 frame++;
                 perfEmuFrames++;
                 if (audio && !fast && !msx.psg.samples.empty()) {
@@ -1058,12 +1191,50 @@ int main(int argc, char** argv) {
         dst.h = int(srcH * sc);
         dst.x = (ww - dst.w) / 2;
         dst.y = (wh - dst.h) / 2;
+        const double sx = double(dst.w) / VDP::FB_W, sy = double(dst.h) / VDP::FB_H;   // screen pixels per framebuffer pixel
+        if (shake > 0.05f && !overlay && !rewindingNow) {
+            // Jolt the picture a little; a new direction every frame.
+            auto r = [&]() { shakeSeed = shakeSeed * 1664525u + 1013904223u; return (shakeSeed >> 8) / 8388608.0f - 1.0f; };
+            dst.x += int(r() * shake * sx);
+            dst.y += int(r() * shake * sy);
+        }
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, hd ? texHD : tex, nullptr, &dst);
         if (lit) {
             SDL_RenderCopy(ren, texMul, nullptr, &dst);
             SDL_RenderCopy(ren, texAdd, nullptr, &dst);
+        }
+        if (!parts.empty() && !overlay && !rewindingNow && !trans.active() && texSoft) {
+            // Particles: smoke (blended), debris (opaque), then light (added), as quads
+            // mapped from framebuffer to screen; the 2.5D camera shift is in the quads.
+            parts.quads(relief ? viewParams.kx : 0.0f, relief ? viewParams.ky : 0.0f, quads);
+            vGlow.clear(); vSmoke.clear(); vSolid.clear();
+            for (const particles::Quad& q : quads) {
+                std::vector<SDL_Vertex>& v = q.kind == particles::GLOW ? vGlow : q.kind == particles::SMOKE ? vSmoke : vSolid;
+                float half = q.kind == particles::GLOW ? q.size * 1.25f : q.size * 0.5f;
+                float x0 = float(dst.x + (q.x - half) * sx), x1 = float(dst.x + (q.x + half) * sx);
+                float y0 = float(dst.y + (q.y - half) * sy), y1 = float(dst.y + (q.y + half) * sy);
+                SDL_Color c{q.r, q.g, q.b, q.a};
+                v.push_back({{x0, y0}, c, {0, 0}});
+                v.push_back({{x1, y0}, c, {1, 0}});
+                v.push_back({{x1, y1}, c, {1, 1}});
+                v.push_back({{x0, y1}, c, {0, 1}});
+            }
+            size_t most = std::max({vGlow.size(), vSmoke.size(), vSolid.size()}) / 4;
+            while (quadIndex.size() < most * 6) {
+                int b = int(quadIndex.size() / 6) * 4;
+                for (int k : {0, 1, 2, 0, 2, 3}) quadIndex.push_back(b + k);
+            }
+            auto draw = [&](std::vector<SDL_Vertex>& v, SDL_Texture* t) {
+                if (!v.empty()) SDL_RenderGeometry(ren, t, v.data(), int(v.size()), quadIndex.data(), int(v.size() / 4 * 6));
+            };
+            SDL_SetTextureBlendMode(texSoft, SDL_BLENDMODE_BLEND);
+            draw(vSmoke, texSoft);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            draw(vSolid, nullptr);
+            SDL_SetTextureBlendMode(texSoft, SDL_BLENDMODE_ADD);
+            draw(vGlow, texSoft);
         }
         if (filterIdx == 2 || filterIdx == 3) {
             // Darken the lower part of every source line to imitate CRT scanlines.
@@ -1101,6 +1272,14 @@ int main(int argc, char** argv) {
             SDL_RenderFillRect(ren, &track);
             SDL_SetRenderDrawColor(ren, 255, 208, 64, 255);
             SDL_RenderFillRect(ren, &fill);
+        }
+        if (windowShotFrame >= 0 && frame >= windowShotFrame) {
+            // Debug: save exactly what the GPU drew this frame, then quit.
+            std::vector<uint32_t> shot(size_t(ww) * wh);
+            if (SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, shot.data(), ww * 4) == 0)
+                saveBMP(shot.data(), windowShotPath, ww, wh);
+            windowShotFrame = -1;
+            running = false;
         }
         Uint64 tPresent = SDL_GetPerformanceCounter();
         SDL_RenderPresent(ren);
@@ -1178,6 +1357,7 @@ int main(int argc, char** argv) {
     if (texMul) SDL_DestroyTexture(texMul);
     if (texAdd) SDL_DestroyTexture(texAdd);
     if (texBadge) SDL_DestroyTexture(texBadge);
+    if (texSoft) SDL_DestroyTexture(texSoft);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

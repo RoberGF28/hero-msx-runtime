@@ -8,9 +8,9 @@
 
 namespace {
 
-enum Item { I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_VIEW3D, I_CAMERA, I_FILTER, I_EFFECTS, I_REWIND, I_REVERB, I_VOLUME, I_FULLSCREEN, I_RESET, I_QUIT, COUNT };
+enum Item { I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_VIEW3D, I_CAMERA, I_FILTER, I_EFFECTS, I_RUMBLE, I_REWIND, I_REVERB, I_VOLUME, I_FULLSCREEN, I_RESET, I_QUIT, COUNT };
 const char* const LABELS[COUNT] = {"RESUME", "SAVE SLOT", "SAVE GAME", "LOAD GAME", "2.5D VIEW", "CAMERA", "FILTER",
-                                   "EFFECTS", "REWIND", "REVERB", "VOLUME", "FULLSCREEN", "RESET GAME", "QUIT"};
+                                   "EFFECTS", "RUMBLE", "REWIND", "REVERB", "VOLUME", "FULLSCREEN", "RESET GAME", "QUIT"};
 
 std::string upper(const char* s) {
     std::string r = s ? s : "";
@@ -39,6 +39,7 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_CAMERA: o.camera = wrap(o.camera + step, o.cameraCount); return CHANGED;
     case I_FILTER: o.filter = wrap(o.filter + step, o.filterCount); return CHANGED;
     case I_EFFECTS: o.effects = !o.effects; return CHANGED;
+    case I_RUMBLE: o.rumble = !o.rumble; return CHANGED;
     case I_REWIND: o.rewind = !o.rewind; return CHANGED;
     case I_REVERB: o.reverb = std::clamp(o.reverb + step * 5, 0, 100); return CHANGED;
     case I_VOLUME: o.volume = std::clamp(o.volume + step * 5, 0, 100); return CHANGED;
@@ -77,6 +78,7 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
         case I_CAMERA: v = upper(o.cameraNames ? o.cameraNames[o.camera] : ""); break;
         case I_FILTER: v = upper(o.filterNames ? o.filterNames[o.filter] : ""); break;
         case I_EFFECTS: v = o.effects ? "ON" : "OFF"; break;
+        case I_RUMBLE: v = o.rumble ? "ON" : "OFF"; break;
         case I_REWIND: v = o.rewind ? "ON" : "OFF"; break;
         case I_REVERB: std::snprintf(buf, sizeof(buf), "%d%%", o.reverb); v = buf; break;
         case I_VOLUME: std::snprintf(buf, sizeof(buf), "%d%%", o.volume); v = buf; break;

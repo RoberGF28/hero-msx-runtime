@@ -37,7 +37,7 @@ Enter, Shift, Ctrl...). Esc opens the pause menu (on the level-select screen it 
 
 | Key         | Function                                             |
 |-------------|------------------------------------------------------|
-| F3          | Modern effects on / off (lighting, living camera, reverb) |
+| F3          | Modern effects on / off (lighting, particles, shake, living camera, reverb) |
 | F4          | 2.5D view: next camera angle (default: above-left)   |
 | F5          | 2.5D view on / off (on by default)                   |
 | Esc, F1, Pause | Pause menu: settings, save slots, reset, quit     |
@@ -81,8 +81,19 @@ blocky, pixel-exact relief.
   depth shifts as you fly around.
 - **Cave reverb**: the sound is now stereo, with a gentle low-pass that softens
   the harsh square-wave edges and a cave-like reverb.
+- **Particles**: dynamite throws sparks, a lingering fireball and smoke, and the
+  rock it destroys crumbles into rubble that tumbles and settles on the ground.
+  Enemies shot with the laser break apart, the laser sparks where it meets rock,
+  dying gives a short burst, and red rock now and then lets an ember drift up.
+- **Screen shake**: explosions, kills and deaths give the picture a short jolt.
 
-F3 switches all three on or off together; each also has its own setting.
+F3 switches all of these on or off together; each also has its own setting.
+
+**Rumble**: a gamepad that supports it rumbles on explosions, enemy hits and
+kills, and deaths (`rumble = 0` or the pause menu turns it off).
+
+The particles are made from what the game draws at that moment (the rock and
+enemy pieces are their own pixels), so nothing from the game is stored.
 
 ## Screen transitions
 
@@ -103,7 +114,7 @@ Arrows or the d-pad move, Enter / A changes or confirms, Esc / B closes. The men
 
 - **Four save slots**, each shown with a thumbnail of the moment it was saved.
   F6 / F7 save and load whichever slot is selected here.
-- **Settings**: 2.5D view, camera, filter, effects, rewind, reverb, volume,
+- **Settings**: 2.5D view, camera, filter, effects, rumble, rewind, reverb, volume,
   fullscreen. Changes apply right away and last until you quit; set the
   defaults in `hero.ini`.
 - **Reset game** and **Quit**.
@@ -114,7 +125,8 @@ Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `integer_scale`, `aspect_4_3`, `sprite_limit`, `volume`, `view_3d`,
 `view_3d_camera` (0-4), `view_3d_depth` (wall height in pixels, 1-16),
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
-(0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), and gamepad button →
+(0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), `particles`,
+`screen_shake`, `rumble`, and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -129,7 +141,9 @@ No ROM is included in this repository; supply your own.
 
     hero.exe --headless <frames> [--shot out.bmp | --shot-every N --shot prefix] [--hd-shot out.bmp] [--3d-shot out.bmp --3d-camera 0-4 [--3d-sharp]]
              [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N] [--dump-sprites]
-             [--shot-from N] [--trace-hero] [--rewind-test N] [--menu-shot out.bmp]
+             [--shot-from N] [--trace-hero] [--trace-sprites] [--trace-events] [--watch C15B,C031]
+             [--rewind-test N] [--menu-shot out.bmp]
+    hero.exe [--input "..."] --window-shot N out.bmp   (windowed: save the rendered frame N, then quit)
     hero.exe --perf        (windowed; logs frame timings to perf.log every 2 s)
 
 ## Source layout
@@ -147,3 +161,5 @@ No ROM is included in this repository; supply your own.
 - `src/rewind.cpp` – ring buffer of snapshots for rewind
 - `src/pausemenu.cpp` – pause menu with save slots and thumbnails
 - `src/ui.cpp` – the runtime's own pixel font and drawing helpers
+- `src/events.cpp` – spots explosions, kills, deaths and laser hits in the running game
+- `src/particles.cpp` – sparks, smoke, rubble and embers

@@ -13,11 +13,13 @@ Starting-level menu: Up/Down + Enter, or keys 1-5 (Level 1, 5, 9, 13, PRO).
 Controls:   Arrow keys = move/fly    Space = fire    End = pause (MSX STOP)
 Gamepad:    D-pad/stick = move   A/Y = fire   Start = start game   Back = pause
             Start (in game) or Guide = pause menu   LB (hold) = rewind
+            Rumble on explosions, kills and deaths (turn off in the pause menu)
 
 Hotkeys:    Esc, F1 or Pause = pause menu (settings, 4 save slots with thumbnails, reset, quit)
             Backspace (hold) rewind up to 10 seconds
             F6/F7 save/load the selected slot   F8 reset   F9 sprite flicker on/off
-            F5 2.5D view (on by default)   F4 camera angle   F3 modern effects
+            F5 2.5D view (on by default)   F4 camera angle
+            F3 modern effects (lighting, particles, screen shake, living camera, reverb)
             F10 filter (hd default; "sharp" is the original look)   F11 or Alt+Enter fullscreen   F12 screenshot
             Tab (hold) fast forward
 

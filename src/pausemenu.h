@@ -18,6 +18,7 @@ struct PauseOptions {
     int volume = 70;      // 0..100
     bool fullscreen = false;
     bool rewind = true;
+    bool rumble = true;   // gamepad rumble
     int slot = 0;         // 0..SLOTS-1
 };
 
