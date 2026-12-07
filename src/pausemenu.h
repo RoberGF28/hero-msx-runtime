@@ -17,7 +17,7 @@ struct PauseOptions {
     int reverb = 22;      // 0..100
     int volume = 70;      // 0..100
     bool fullscreen = false;
-    bool widescreen = true;   // 16:9 with a glow at the sides
+    int widescreen = 2;   // 0 off, 1 glow at the sides, 2 fill (game enlarged, status bar as a strip)
     bool rewind = true;
     bool rumble = true;   // gamepad rumble
     int slot = 0;         // 0..SLOTS-1

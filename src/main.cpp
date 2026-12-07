@@ -21,6 +21,7 @@
 #include "events.h"
 #include "particles.h"
 #include "ambient.h"
+#include "layout.h"
 #include "rewind.h"
 #include "pausemenu.h"
 #include "ui.h"
@@ -76,6 +77,9 @@ static const MsxKey* findKey(const std::string& n) {
 
 // ------------------------------------------------------------------ config
 
+// widescreen setting
+enum { WIDE_OFF = 0, WIDE_GLOW = 1, WIDE_FILL = 2 };
+
 struct Config {
     std::string rom;
     int scale = 3;
@@ -83,7 +87,7 @@ struct Config {
     std::string filter = "hd";          // sharp | smooth | scanlines | crt | hd
     bool integerScale = true;
     bool aspect43 = false;
-    bool widescreen = true;             // 16:9: open a wide window and fill the sides with a blurred glow
+    int widescreen = WIDE_FILL;         // 16:9 window: game enlarged with the status bar as a strip, or a glow at the sides
     bool spriteLimit = false;           // false = no sprite dropout / flicker
     int volume = 70;
     // gamepad -> MSX mapping
@@ -130,7 +134,7 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "filter") c.filter = v;
         else if (k == "integer_scale") c.integerScale = b;
         else if (k == "aspect_4_3") c.aspect43 = b;
-        else if (k == "widescreen") c.widescreen = b;
+        else if (k == "widescreen") c.widescreen = v == "glow" ? WIDE_GLOW : (v == "0" || v == "off") ? WIDE_OFF : WIDE_FILL;
         else if (k == "sprite_limit") c.spriteLimit = b;
         else if (k == "volume") c.volume = std::clamp(std::atoi(v.c_str()), 0, 100);
         else if (k == "pad_a") c.padA = v;
@@ -172,8 +176,9 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "integer_scale = " << (c.integerScale ? 1 : 0) << "\n"
          "# 1 = stretch to 4:3 like a TV, 0 = square pixels\n"
          "aspect_4_3 = " << (c.aspect43 ? 1 : 0) << "\n"
-         "# 1 = 16:9 window, the sides filled with a soft glow of the picture; 0 = black bars\n"
-         "widescreen = " << (c.widescreen ? 1 : 0) << "\n"
+         "# fill = 16:9, game enlarged with the status bar as a strip below; glow = 16:9, game at its own\n"
+         "# shape with a soft glow at the sides; off = classic shape with black bars\n"
+         "widescreen = " << (c.widescreen == WIDE_FILL ? "fill" : c.widescreen == WIDE_GLOW ? "glow" : "off") << "\n"
          "# 1 = original hardware limit of 4 sprites per line (causes flicker/dropout)\n"
          "sprite_limit = " << (c.spriteLimit ? 1 : 0) << "\n"
          "volume = " << c.volume << "\n"
@@ -588,7 +593,7 @@ int main(int argc, char** argv) {
     if (fileExists(mapPath)) SDL_GameControllerAddMappingsFromFile(mapPath.c_str());
 
     SDL_Window* win = SDL_CreateWindow("H.E.R.O.", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       cfg.widescreen ? VDP::FB_H * cfg.scale * 16 / 9 : VDP::FB_W * cfg.scale, VDP::FB_H * cfg.scale,
+                                       cfg.widescreen != WIDE_OFF ? VDP::FB_H * cfg.scale * 16 / 9 : VDP::FB_W * cfg.scale, VDP::FB_H * cfg.scale,
                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
                                            (cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
@@ -851,14 +856,15 @@ int main(int argc, char** argv) {
         }
         if (cfg.rumble && !opts.rumble && pad) SDL_GameControllerRumble(pad, 0, 0, 0);   // stop any rumble now
         cfg.rumble = opts.rumble;
-        if (cfg.widescreen != opts.widescreen) {
-            cfg.widescreen = opts.widescreen;
+        bool shapeChanges = (cfg.widescreen != WIDE_OFF) != (opts.widescreen != WIDE_OFF);
+        cfg.widescreen = opts.widescreen;
+        if (shapeChanges) {
             // A window (not fullscreen) changes shape to match: same height, 16:9 or the picture's own width.
             Uint32 flags = SDL_GetWindowFlags(win);
             if (!(flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MAXIMIZED))) {
                 int w, h;
                 SDL_GetWindowSize(win, &w, &h);
-                SDL_SetWindowSize(win, cfg.widescreen ? h * 16 / 9 : h * VDP::FB_W / VDP::FB_H, h);
+                SDL_SetWindowSize(win, opts.widescreen != WIDE_OFF ? h * 16 / 9 : h * VDP::FB_W / VDP::FB_H, h);
             }
         }
         cfg.reverbAmount = opts.reverb;
@@ -1214,17 +1220,32 @@ int main(int argc, char** argv) {
         dst.h = int(srcH * sc);
         dst.x = (ww - dst.w) / 2;
         dst.y = (wh - dst.h) / 2;
-        const double sx = double(dst.w) / VDP::FB_W, sy = double(dst.h) / VDP::FB_H;   // screen pixels per framebuffer pixel
-        const SDL_Rect still = dst;   // where the picture sits, before any shake
+        // Widescreen fill: during play the play area is enlarged and the status bar
+        // becomes a slim strip below it. Menus, the title and the demo keep the whole picture.
+        const bool fill = cfg.widescreen == WIDE_FILL && !overlay && !StartMenu::inDemo(msx);
+        layout::Wide lay;
+        SDL_Rect play{};
+        if (fill) {
+            lay = layout::fit(ww, wh, cfg.integerScale && !hd);   // smooth (hd) pictures scale freely
+            play = {lay.play.x, lay.play.y, lay.play.w, lay.play.h};
+        }
+        // Screen pixels per framebuffer pixel, for everything drawn over the play area.
+        const double sx = fill ? lay.scale : double(dst.w) / VDP::FB_W, sy = fill ? lay.scale : double(dst.h) / VDP::FB_H;
+        const SDL_Rect still = fill ? play : dst;   // where the picture sits, before any shake
         if (shake > 0.05f && !overlay && !rewindingNow) {
             // Jolt the picture a little; a new direction every frame.
             auto r = [&]() { shakeSeed = shakeSeed * 1664525u + 1013904223u; return (shakeSeed >> 8) / 8388608.0f - 1.0f; };
-            dst.x += int(r() * shake * sx);
-            dst.y += int(r() * shake * sy);
+            int jx = int(r() * shake * sx), jy = int(r() * shake * sy);
+            dst.x += jx;
+            dst.y += jy;
+            play.x += jx;
+            play.y += jy;
         }
+        // Framebuffer (0,0) on screen.
+        const double ox = fill ? play.x - layout::PLAY.x * sx : dst.x, oy = fill ? play.y - layout::PLAY.y * sy : dst.y;
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
-        if (cfg.widescreen && texAmb && (ww - still.w > 8 || wh - still.h > 8)) {
+        if (cfg.widescreen != WIDE_OFF && texAmb && (ww - still.w > 8 || (!fill && wh - still.h > 8))) {
             // Widescreen: the free space around the picture glows with a blurred,
             // dimmed copy of it, enlarged to cover the whole window.
             ambientGlow.update(disp);
@@ -1247,14 +1268,29 @@ int main(int argc, char** argv) {
             const int idx[12] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
             SDL_RenderGeometry(ren, nullptr, v, 8, idx, 12);
-            // Behind the picture itself (seen while it shakes): plain black.
+            // Behind the picture itself (seen while it shakes) and the status strip: plain black.
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
             SDL_RenderFillRect(ren, &still);
+            if (fill) {
+                SDL_Rect below{0, still.y + still.h, ww, wh - (still.y + still.h)};
+                SDL_RenderFillRect(ren, &below);
+            }
         }
-        SDL_RenderCopy(ren, hd ? texHD : tex, nullptr, &dst);
+        const int f = hd ? upscale::FACTOR : 1;   // texture pixels per framebuffer pixel
+        if (fill) {
+            SDL_Rect src{layout::PLAY.x * f, layout::PLAY.y * f, layout::PLAY.w * f, layout::PLAY.h * f};
+            SDL_RenderCopy(ren, hd ? texHD : tex, &src, &play);
+            for (const layout::Piece& p : lay.hud) {
+                SDL_Rect s{p.src.x * f, p.src.y * f, p.src.w * f, p.src.h * f}, d{p.dst.x, p.dst.y, p.dst.w, p.dst.h};
+                SDL_RenderCopy(ren, hd ? texHD : tex, &s, &d);
+            }
+        } else {
+            SDL_RenderCopy(ren, hd ? texHD : tex, nullptr, &dst);
+        }
         if (lit) {
-            SDL_RenderCopy(ren, texMul, nullptr, &dst);
-            SDL_RenderCopy(ren, texAdd, nullptr, &dst);
+            SDL_Rect src{layout::PLAY.x, layout::PLAY.y, layout::PLAY.w, layout::PLAY.h};
+            SDL_RenderCopy(ren, texMul, fill ? &src : nullptr, fill ? &play : &dst);
+            SDL_RenderCopy(ren, texAdd, fill ? &src : nullptr, fill ? &play : &dst);
         }
         if (!parts.empty() && !overlay && !rewindingNow && !trans.active() && texSoft) {
             // Particles: smoke (blended), debris (opaque), then light (added), as quads
@@ -1264,8 +1300,8 @@ int main(int argc, char** argv) {
             for (const particles::Quad& q : quads) {
                 std::vector<SDL_Vertex>& v = q.kind == particles::GLOW ? vGlow : q.kind == particles::SMOKE ? vSmoke : vSolid;
                 float half = q.kind == particles::GLOW ? q.size * 1.25f : q.size * 0.5f;
-                float x0 = float(dst.x + (q.x - half) * sx), x1 = float(dst.x + (q.x + half) * sx);
-                float y0 = float(dst.y + (q.y - half) * sy), y1 = float(dst.y + (q.y + half) * sy);
+                float x0 = float(ox + (q.x - half) * sx), x1 = float(ox + (q.x + half) * sx);
+                float y0 = float(oy + (q.y - half) * sy), y1 = float(oy + (q.y + half) * sy);
                 SDL_Color c{q.r, q.g, q.b, q.a};
                 v.push_back({{x0, y0}, c, {0, 0}});
                 v.push_back({{x1, y0}, c, {1, 0}});
@@ -1280,35 +1316,38 @@ int main(int argc, char** argv) {
             auto draw = [&](std::vector<SDL_Vertex>& v, SDL_Texture* t) {
                 if (!v.empty()) SDL_RenderGeometry(ren, t, v.data(), int(v.size()), quadIndex.data(), int(v.size() / 4 * 6));
             };
+            if (fill) SDL_RenderSetClipRect(ren, &play);   // keep them off the status strip
             SDL_SetTextureBlendMode(texSoft, SDL_BLENDMODE_BLEND);
             draw(vSmoke, texSoft);
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
             draw(vSolid, nullptr);
             SDL_SetTextureBlendMode(texSoft, SDL_BLENDMODE_ADD);
             draw(vGlow, texSoft);
+            if (fill) SDL_RenderSetClipRect(ren, nullptr);
         }
         if (filterIdx == 2 || filterIdx == 3) {
             // Darken the lower part of every source line to imitate CRT scanlines.
-            double lineH = double(dst.h) / VDP::FB_H;
+            const SDL_Rect& area = fill ? play : dst;
+            const int lines = fill ? layout::PLAY.h : VDP::FB_H;
+            double lineH = double(area.h) / lines;
             if (lineH >= 2.0) {
                 SDL_SetRenderDrawColor(ren, 0, 0, 0, filterIdx == 3 ? 110 : 80);
                 int band = std::max(1, int(lineH / 3.0));
                 std::vector<SDL_Rect> rects;
-                rects.reserve(VDP::FB_H);
-                for (int y = 0; y < VDP::FB_H; y++)
-                    rects.push_back(SDL_Rect{dst.x, dst.y + int((y + 1) * lineH) - band, dst.w, band});
+                rects.reserve(size_t(lines));
+                for (int y = 0; y < lines; y++)
+                    rects.push_back(SDL_Rect{area.x, area.y + int((y + 1) * lineH) - band, area.w, band});
                 SDL_RenderFillRects(ren, rects.data(), int(rects.size()));
             }
         }
         if (paused) {
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
-            SDL_RenderFillRect(ren, &dst);
+            SDL_RenderFillRect(ren, fill ? nullptr : &dst);
         }
         if (rewindingNow && texBadge) {
             // Badge in the top-left corner of the play area, with a bar showing the history left.
-            double sx = double(dst.w) / VDP::FB_W, sy = double(dst.h) / VDP::FB_H;
             auto toScreen = [&](double x, double y, double w, double h) {
-                return SDL_Rect{dst.x + int(x * sx), dst.y + int(y * sy), std::max(1, int(w * sx)), std::max(1, int(h * sy))};
+                return SDL_Rect{int(ox + x * sx), int(oy + y * sy), std::max(1, int(w * sx)), std::max(1, int(h * sy))};
             };
             const double bx = 14, by = 14;
             SDL_Rect src{0, 0, BADGE_W, BADGE_H};

@@ -23,8 +23,9 @@ Hotkeys:    Esc, F1 or Pause = pause menu (settings, 4 save slots with thumbnail
             F10 filter (hd default; "sharp" is the original look)   F11 or Alt+Enter fullscreen   F12 screenshot
             Tab (hold) fast forward
 
-Widescreen: the window is 16:9 with a soft glow at the sides (pause menu or
-            widescreen = 0 in hero.ini for black bars).
+Widescreen: the window is 16:9 and the cave fills its width, with the status bar
+            as a strip below. Pause menu or widescreen = glow / off in hero.ini
+            for a glow at the sides or the classic shape.
 
 Settings are stored in hero.ini (created on first run).
 

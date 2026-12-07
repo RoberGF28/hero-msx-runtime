@@ -44,7 +44,7 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_REVERB: o.reverb = std::clamp(o.reverb + step * 5, 0, 100); return CHANGED;
     case I_VOLUME: o.volume = std::clamp(o.volume + step * 5, 0, 100); return CHANGED;
     case I_FULLSCREEN: o.fullscreen = !o.fullscreen; return CHANGED;
-    case I_WIDESCREEN: o.widescreen = !o.widescreen; return CHANGED;
+    case I_WIDESCREEN: o.widescreen = wrap(o.widescreen - step, 3); return CHANGED;   // FILL, GLOW, OFF
     case I_RESET: return k == OK ? RESET : NONE;
     case I_QUIT: return k == OK ? QUIT : NONE;
     }
@@ -84,7 +84,7 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
         case I_REVERB: std::snprintf(buf, sizeof(buf), "%d%%", o.reverb); v = buf; break;
         case I_VOLUME: std::snprintf(buf, sizeof(buf), "%d%%", o.volume); v = buf; break;
         case I_FULLSCREEN: v = o.fullscreen ? "ON" : "OFF"; break;
-        case I_WIDESCREEN: v = o.widescreen ? "16:9" : "OFF"; break;
+        case I_WIDESCREEN: v = o.widescreen == 2 ? "FILL" : o.widescreen == 1 ? "GLOW" : "OFF"; break;
         default: break;
         }
         if (!v.empty()) ui::drawText(dst, valueX, y, v.c_str(), 1, on ? 0xFFFFFFFF : 0xFF909090);

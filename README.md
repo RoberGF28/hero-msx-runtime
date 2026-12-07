@@ -97,12 +97,20 @@ enemy pieces are their own pixels), so nothing from the game is stored.
 
 ## Widescreen 16:9 (on by default)
 
-The game only ever draws one 4:3-shaped screen, so the runtime keeps it centred
-at its true shape and fills the sides of a 16:9 window or screen with a soft,
-blurred, dimmed glow of the live picture (with a gentle shadow at the edges).
-The glow follows the action: the cave's colours, explosions and lighting changes
-all spill gently into it. The window opens at 16:9; turn it off with
-`widescreen = 0` or in the pause menu to get the classic shape with black bars.
+The game only ever draws one screen of 256×192 pixels, but its play area on its
+own (the cave, without the status bar) is wider than 16:9. Three modes, set with
+`widescreen` in `hero.ini` or in the pause menu:
+
+- **fill** (default): during play the cave is scaled up to fill the width of a
+  16:9 screen (about 93% of the screen is gameplay), and the status bar is
+  rearranged into one slim strip below it: level, lives, power, dynamite and
+  score side by side. Everything shown is the game's live picture, only moved.
+  Menus, the title and the demo keep the whole picture.
+- **glow**: the game stays at its own shape, and the sides glow with a soft,
+  blurred, dimmed copy of the live picture.
+- **off**: the classic shape with black bars.
+
+The window opens at 16:9 unless widescreen is off.
 
 ## Screen transitions
 
@@ -174,3 +182,4 @@ No ROM is included in this repository; supply your own.
 - `src/events.cpp` – spots explosions, kills, deaths and laser hits in the running game
 - `src/particles.cpp` – sparks, smoke, rubble and embers
 - `src/ambient.cpp` – the blurred glow that fills the sides in widescreen
+- `src/layout.cpp` – the widescreen fill layout (enlarged play area, status bar strip)
