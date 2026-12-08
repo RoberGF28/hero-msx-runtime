@@ -99,9 +99,6 @@ highlights). It works with every filter and the 2.5D view.
 - **Background depth layer**: a distant rock face, generated from noise, shows
   through the open cave. It drifts slower than the play area as the hero moves and
   shifts a third of a screen at every screen change (parallax).
-- **Background depth layer**: a distant rock face, generated from noise, shows
-  through the open cave. It drifts slower than the play area as the hero moves and
-  shifts a third of a screen at every screen change (parallax).
 
 F3 switches all of these on or off together; each also has its own setting.
 
