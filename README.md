@@ -74,7 +74,9 @@ blocky, pixel-exact relief.
 ## Modern effects (F3, on by default)
 
 - **Lighting**: red rock gives off a warm glow onto the cave around it, the
-  hero carries a soft lamp, and bright pixels bloom. Drawn on top of the hd
+  hero carries a soft lamp, the laser beam throws a red glow, a lit fuse flickers
+  and a dynamite blast floods the walls with orange light that fades out. Bright
+  pixels bloom. Drawn on top of the hd
   filter and the 2.5D view (the classic filters stay untouched), using GPU
   blending.
 - **Living camera**: in 2.5D the camera angle eases towards the hero, so the

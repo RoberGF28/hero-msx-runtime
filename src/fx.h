@@ -26,9 +26,17 @@ struct Hero {
     float x = 0, y = 0;        // centre, in framebuffer pixels
 };
 
+// A light the front-end adds this frame (laser beam, dynamite fuse, blast).
+struct Light {
+    float x = 0, y = 0;        // centre, in framebuffer pixels
+    float radius = 30.0f;
+    float r = 1, g = 1, b = 1;
+    float strength = 0.5f;     // like Settings::lamp
+};
+
 // Builds this frame's maps from the framebuffer (w*h) and VDP layer info.
 void build(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex, int w, int h, const Hero& hero,
-           const Settings& s);
+           const Settings& s, const Light* lights = nullptr, int lightCount = 0);
 
 // The maps from the last build(), w*h ARGB8888 (alpha 255).
 uint32_t* mulMap();

@@ -58,7 +58,7 @@ inline uint32_t pack(float r, float g, float b) {
 }  // namespace
 
 void build(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex, int w, int h, const Hero& hero,
-           const Settings& s) {
+           const Settings& s, const Light* lights, int lightCount) {
     W = w;
     H = h;
     const size_t n = size_t(w) * h;
@@ -85,18 +85,25 @@ void build(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex, 
     blur(light, 4, 3);
     blur(bloom, 1, 2);
 
-    if (hero.visible && s.lamp > 0) {
-        int r = int(s.lampRadius);
-        for (int y = std::max(0, int(hero.y) - r); y < std::min(h, int(hero.y) + r); y++)
-            for (int x = std::max(0, int(hero.x) - r); x < std::min(w, int(hero.x) + r); x++) {
-                float d = std::sqrt((x - hero.x) * (x - hero.x) + (y - hero.y) * (y - hero.y)) / s.lampRadius;
+    // Radial lights: the hero lamp, then whatever the front-end adds.
+    auto radial = [&](float cx, float cy, float radius, float lr, float lg, float lb, float strength) {
+        if (radius <= 0 || strength <= 0) return;
+        int r = int(radius) + 1;
+        for (int y = std::max(0, int(cy) - r); y < std::min(h, int(cy) + r); y++)
+            for (int x = std::max(0, int(cx) - r); x < std::min(w, int(cx) + r); x++) {
+                float d = std::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / radius;
                 if (d >= 1.0f) continue;
-                float f = (1.0f - d) * (1.0f - d) * s.lamp;
+                float f = (1.0f - d) * (1.0f - d) * strength;
                 size_t i = size_t(y) * w + x;
-                light[i * 3 + 0] += LAMP_R * f;
-                light[i * 3 + 1] += LAMP_G * f;
-                light[i * 3 + 2] += LAMP_B * f;
+                light[i * 3 + 0] += lr * f;
+                light[i * 3 + 1] += lg * f;
+                light[i * 3 + 2] += lb * f;
             }
+    };
+    if (hero.visible) radial(hero.x, hero.y, s.lampRadius, LAMP_R, LAMP_G, LAMP_B, s.lamp);
+    for (int k = 0; k < lightCount; k++) {
+        const Light& l = lights[k];
+        radial(l.x, l.y, l.radius, l.r, l.g, l.b, l.strength);
     }
 
     mul.resize(n);

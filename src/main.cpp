@@ -237,6 +237,76 @@ static fx::Hero findHero(const MSX& msx) {
     return h;
 }
 
+// Lights from what is on screen: the laser beam (planes 12-13) and a lit
+// dynamite fuse (planes 6-7), found from the sprite pixels the VDP drew.
+static void spriteLights(const MSX& msx, int frame, std::vector<fx::Light>& out) {
+    uint16_t sat = uint16_t(msx.vdp.s.reg[5] << 7);
+    auto box = [&](int plane, int& minX, int& maxX, int& minY, float& avgY) {
+        int y = msx.vdp.peekVram(uint16_t(sat + plane * 4)), x = msx.vdp.peekVram(uint16_t(sat + plane * 4 + 1));
+        int col = msx.vdp.peekVram(uint16_t(sat + plane * 4 + 3)) & 15;
+        if (y == 0xD0 || (y >= 0xC0 && y != 0xFF) || col == 0) return 0;
+        if (y == 0xFF) y = -1;
+        int x0 = VDP::BORDER_X + x, y0 = VDP::BORDER_Y + y + 1, n = 0;
+        float sumY = 0;
+        for (int py = std::max(0, y0); py < std::min(VDP::FB_H, y0 + 16); py++)
+            for (int px = std::max(0, x0); px < std::min(VDP::FB_W, x0 + 16); px++) {
+                size_t i = size_t(py) * VDP::FB_W + px;
+                if (msx.vdp.layer[i] != VDP::LAYER_SPRITE || msx.vdp.colorIndex[i] != col) continue;
+                minX = std::min(minX, px); maxX = std::max(maxX, px); minY = std::min(minY, py);
+                sumY += float(py);
+                n++;
+            }
+        if (n) avgY = sumY / float(n);
+        return n;
+    };
+    float flicker = 0.85f + 0.15f * std::sin(frame * 2.3f) * std::sin(frame * 0.7f);
+    // Laser: small red lights strung along the beam.
+    for (int plane = 12; plane <= 13; plane++) {
+        int minX = VDP::FB_W, maxX = -1, minY = VDP::FB_H;
+        float avgY = 0;
+        if (box(plane, minX, maxX, minY, avgY) < 3) continue;
+        for (float lx = float(minX); lx <= float(maxX) + 0.5f; lx += 6.0f) {
+            fx::Light l;
+            l.x = lx; l.y = avgY; l.radius = 26.0f;
+            l.r = 1.0f; l.g = 0.30f; l.b = 0.18f;
+            l.strength = 1.1f * flicker;
+            out.push_back(l);
+        }
+    }
+    // Dynamite: a flickering spark at the top of the stick (the fuse).
+    for (int plane = 6; plane <= 7; plane++) {
+        int pat = msx.vdp.peekVram(uint16_t(sat + plane * 4 + 2));
+        if (pat < 64 || pat > 71) continue;
+        int minX = VDP::FB_W, maxX = -1, minY = VDP::FB_H;
+        float avgY = 0;
+        if (box(plane, minX, maxX, minY, avgY) < 2) continue;
+        fx::Light l;
+        l.x = (minX + maxX) * 0.5f; l.y = float(minY); l.radius = 30.0f;
+        l.r = 1.0f; l.g = 0.72f; l.b = 0.30f;
+        l.strength = 0.9f + 0.5f * std::fabs(std::sin(frame * 1.7f));
+        out.push_back(l);
+        break;   // both planes draw the same stick
+    }
+}
+
+// The glow a dynamite blast throws across the walls, fading over about a second.
+struct BlastLight {
+    float t = 0, x = 0, y = 0;
+    void trigger(const events::Event& e) {
+        if (e.type == events::Event::EXPLOSION) { t = 1.0f; x = e.x; y = e.y; }
+        else if (e.type == events::Event::WALL_DEBRIS && t > 0) t = std::max(t, 0.8f);   // the fireball after the flash
+    }
+    void step() { t = t > 0.02f ? t * 0.93f : 0.0f; }
+    void add(std::vector<fx::Light>& out) const {
+        if (t <= 0) return;
+        fx::Light l;
+        l.x = x; l.y = y; l.radius = 50.0f + 70.0f * t;
+        l.r = 1.0f; l.g = 0.62f; l.b = 0.28f;
+        l.strength = 2.2f * t;
+        out.push_back(l);
+    }
+};
+
 // Living camera: ease the 2.5D camera so the viewpoint drifts with the hero.
 struct LivingCamera {
     float kx = 0, ky = 0;
@@ -417,6 +487,7 @@ int main(int argc, char** argv) {
         events::Watcher hwatch;
         particles::System hparts;
         hparts.embers = cfg.particles;
+        BlastLight hblast;
         Rewind headlessRewind;
         if (rewindTest) headlessRewind.setCapacity(rewindTest);
         headlessFx.enabled = cfg.reverb;
@@ -437,6 +508,8 @@ int main(int argc, char** argv) {
                             100.0 * changed / total);
             }
             hwatch.observe(msx, findHero(msx));
+            hblast.step();
+            for (const events::Event& e : hwatch.events) hblast.trigger(e);
             if (cfg.particles) {
                 for (const events::Event& e : hwatch.events) hparts.spawn(e);
                 hparts.step(msx.vdp.layer, msx.vdp.colorIndex);
@@ -521,7 +594,10 @@ int main(int argc, char** argv) {
             std::printf("hd upscale: %.2f ms\n", ms);
             if (cfg.lighting) {
                 fx::Settings fs;
-                fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, findHero(msx), fs);
+                std::vector<fx::Light> ls;
+                spriteLights(msx, headlessFrames, ls);
+                hblast.add(ls);
+                fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, findHero(msx), fs, ls.data(), int(ls.size()));
                 fx::apply(hd.data(), upscale::FACTOR);
             }
             if (cfg.particles) hparts.render(hd.data(), upscale::FACTOR, 0, 0);
@@ -556,7 +632,10 @@ int main(int argc, char** argv) {
                 for (int r = 0; r < RUNS; r++) {
                     std::copy(img.begin(), img.end(), scratch.begin());
                     t0 = SDL_GetPerformanceCounter();
-                    fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fs);
+                    std::vector<fx::Light> ls;
+                    spriteLights(msx, headlessFrames, ls);
+                    hblast.add(ls);
+                    fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fs, ls.data(), int(ls.size()));
                     Uint64 t1 = SDL_GetPerformanceCounter();
                     fx::apply(scratch.data(), F);
                     Uint64 t2 = SDL_GetPerformanceCounter();
@@ -725,6 +804,8 @@ int main(int argc, char** argv) {
     bool modernFx = cfg.effects && (cfg.lighting || cfg.livingCamera || cfg.reverb || cfg.particles || cfg.screenShake);   // F3 toggles all of them
     LivingCamera livingCam;
     fx::Settings fxSettings;
+    BlastLight blast;                    // dynamite blast glow on the walls
+    std::vector<fx::Light> frameLights;
 
     // ---- particles, screen shake, rumble (driven by events the watcher spots)
     events::Watcher watcher;
@@ -761,6 +842,7 @@ int main(int argc, char** argv) {
         watcher.reset();
         parts.clear();
         shake = 0;
+        blast = BlastLight();
     };
 
     bool running = true, paused = false, fast = false;
@@ -1192,10 +1274,12 @@ int main(int argc, char** argv) {
                 for (const events::Event& e : watcher.events) {
                     if (particlesOn) parts.spawn(e);
                     react(e);
+                    blast.trigger(e);
                 }
                 if (particlesOn) parts.step(msx.vdp.layer, msx.vdp.colorIndex);
                 else parts.clear();
                 shake = shake > 0.05f ? shake * 0.85f : 0.0f;
+                blast.step();
                 frame++;
                 perfEmuFrames++;
                 if (audio && !fast && !msx.psg.samples.empty()) {
@@ -1242,7 +1326,13 @@ int main(int argc, char** argv) {
             upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());
         }
         bool lit = hd && lightingOk && modernFx && cfg.lighting && !overlay;
-        if (lit) fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fxSettings);
+        if (lit) {
+            frameLights.clear();
+            spriteLights(msx, frame, frameLights);
+            blast.add(frameLights);
+            fx::build(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hero, fxSettings,
+                      frameLights.data(), int(frameLights.size()));
+        }
         if (!overlay && !rewindingNow)
             trans.process(hd ? hdBuf.data() : disp, hd ? upscale::FACTOR : 1, lit ? fx::mulMap() : nullptr,
                           lit ? fx::addMap() : nullptr);
