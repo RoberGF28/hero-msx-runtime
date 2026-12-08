@@ -11,6 +11,7 @@ namespace {
 enum Item {
     I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_TO_CONTROLS, I_RESET, I_QUIT,
     I_KEY0, I_KEY1, I_KEY2, I_KEY3, I_KEY4, I_KEY5, I_PAD0, I_PAD1, I_PAD2, I_PAD3, I_RESET_CONTROLS,
+    I_START, I_LEVEL, I_CONTINUE, I_DEMO,
     I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_GRADE, I_EFFECTS, I_VIGNETTE, I_BACKGROUND, I_TRANSITIONS, I_SPRITES,
     I_SOUND, I_VOLUME, I_REVERB, I_RUMBLE,
     I_REWIND, I_RUNAHEAD, I_TIMER, I_POWER, I_LIVES, I_DYNAMITE, I_CLEAR_TIMES,
@@ -78,6 +79,20 @@ const Row CONTROLS_ROWS[] = {
     {I_BACK, "BACK", ""},
 };
 
+const Row TITLE_ROWS[] = {
+    {I_START, "START GAME", "OR PRESS 1-5 TO START AT A LEVEL"},
+    {I_LEVEL, "LEVEL", "WHERE THE GAME STARTS"},
+    {I_CONTINUE, "CONTINUE", "LOAD THE NEWEST SAVE"},
+    {I_SLOT, "SAVE SLOT", "PICK ONE OF FOUR SLOTS"},
+    {I_LOAD, "LOAD GAME", "LOAD FROM THE SLOT"},
+    {I_TO_VIDEO, "VIDEO", "PICTURE, 2.5D VIEW AND EFFECTS"},
+    {I_TO_AUDIO, "AUDIO", "SOUND AND RUMBLE"},
+    {I_TO_GAMEPLAY, "GAMEPLAY", "REWIND, RUN-AHEAD, TIMER, ASSISTS"},
+    {I_TO_CONTROLS, "CONTROLS", "KEYS AND GAMEPAD BUTTONS"},
+    {I_DEMO, "WATCH DEMO", "ESC ALSO WATCHES THE DEMO"},
+    {I_QUIT, "QUIT", "CLOSE THE PROGRAM"},
+};
+
 struct PageDef { const char* title; const Row* rows; int count; };
 const PageDef PAGE_DEFS[PauseMenu::PAGES] = {
     {"PAUSED", ROOT_ROWS, int(sizeof(ROOT_ROWS) / sizeof(Row))},
@@ -85,6 +100,7 @@ const PageDef PAGE_DEFS[PauseMenu::PAGES] = {
     {"AUDIO", AUDIO_ROWS, int(sizeof(AUDIO_ROWS) / sizeof(Row))},
     {"GAMEPLAY", GAMEPLAY_ROWS, int(sizeof(GAMEPLAY_ROWS) / sizeof(Row))},
     {"CONTROLS", CONTROLS_ROWS, int(sizeof(CONTROLS_ROWS) / sizeof(Row))},
+    {"H.E.R.O.", TITLE_ROWS, int(sizeof(TITLE_ROWS) / sizeof(Row))},
 };
 
 std::string upper(const char* s) {
@@ -102,6 +118,7 @@ std::string valueText(Item it, const PauseOptions& o) {
     switch (it) {
     case I_SLOT: std::snprintf(buf, sizeof(buf), "< %d >", o.slot + 1); return buf;
     case I_TO_VIDEO: case I_TO_AUDIO: case I_TO_GAMEPLAY: case I_TO_CONTROLS: return ">";
+    case I_LEVEL: return std::string("< ") + (o.levelNames ? o.levelNames[o.startLevel] : "") + " >";
     case I_KEY0: case I_KEY1: case I_KEY2: case I_KEY3: case I_KEY4: case I_KEY5: return upper(o.keyNames[it - I_KEY0].c_str());
     case I_PAD0: case I_PAD1: case I_PAD2: case I_PAD3: return o.padNames ? o.padNames[o.pad[it - I_PAD0]] : "";
     case I_VIEW3D: return onOff(o.view3d);
@@ -138,9 +155,9 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     int& s = sel[page];
     if (k == BACK) {
         status.clear();
-        if (page != ROOT) { page = ROOT; return NONE; }
+        if (page != home) { page = home; return NONE; }
         open = false;
-        return CLOSE;
+        return home == TITLE ? DEMO : CLOSE;   // on the title, back means watch the demo
     }
     if (k == UP) { s = wrap(s - 1, pd.count); return NONE; }
     if (k == DOWN) { s = wrap(s + 1, pd.count); return NONE; }
@@ -167,7 +184,11 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_RESET_CONTROLS: return k == OK ? RESET_CONTROLS : NONE;
     case I_RESET: return k == OK ? RESET : NONE;
     case I_QUIT: return k == OK ? QUIT : NONE;
-    case I_BACK: if (k == OK) page = ROOT; return NONE;
+    case I_BACK: if (k == OK) page = home; return NONE;
+    case I_START: return k == OK ? START : NONE;
+    case I_LEVEL: o.startLevel = wrap(o.startLevel + step, o.levelCount); return NONE;
+    case I_CONTINUE: return k == OK ? CONTINUE : NONE;
+    case I_DEMO: if (k == OK) { open = false; return DEMO; } return NONE;
     case I_VIEW3D: o.view3d = !o.view3d; return CHANGED;
     case I_CAMERA: o.camera = wrap(o.camera + step, o.cameraCount); return CHANGED;
     case I_FILTER: o.filter = wrap(o.filter + step, o.filterCount); return CHANGED;
@@ -197,6 +218,7 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
 void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& o, const SlotInfo* slots) const {
     std::memcpy(dst, game, sizeof(uint32_t) * VDP::FB_W * VDP::FB_H);
     if (!open) return;
+    if (page == TITLE) { renderTitle(dst, o, slots); return; }
 
     ui::darken(dst, 0, 0, VDP::FB_W, VDP::FB_H, 3, 0);
     const int x0 = 14, x1 = VDP::FB_W - 14, y0 = 8, y1 = VDP::FB_H - 8;
@@ -245,4 +267,58 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
     if (help && *help) ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(help, 1) / 2, y1 - 24, help, 1, 0xFF80C0FF);
     const char* hint = root ? "ARROWS/D-PAD   ENTER/A   ESC/B: BACK" : "LEFT/RIGHT: CHANGE   ESC/B: BACK";
     ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(hint, 1) / 2, y1 - 11, hint, 1, 0xFF909090);
+}
+
+void PauseMenu::renderTitle(uint32_t* dst, const PauseOptions& o, const SlotInfo* slots) const {
+    const int W = VDP::FB_W, H = VDP::FB_H;
+    ui::darken(dst, 0, 0, W, H, 3, 10);
+    ui::darken(dst, 24, 56, W - 24, H - 4, 3, 12);   // calmer still behind the list and the hints
+    ui::darken(dst, 0, H - 30, W, H, 4, 0);          // and the hint lines stand clear of the picture
+
+    // The name in the runtime's own font, large, with a warm drop shadow.
+    const char* name = "H.E.R.O.";
+    const int tw = ui::textWidth(name, 4), tx = W / 2 - tw / 2, ty = 12;
+    ui::drawText(dst, tx + 2, ty + 2, name, 4, 0xFF6A1808);
+    ui::drawText(dst, tx, ty, name, 4, 0xFFFFC848);
+    const char* sub = "MSX RUNTIME";
+    ui::drawText(dst, W / 2 - ui::textWidth(sub, 1) / 2, ty + 34, sub, 1, 0xFF9090A0);
+
+    const PageDef& pd = PAGE_DEFS[TITLE];
+    const int s = sel[TITLE];
+    const int labelX = 44, valueX = 116, rowY = 62, rowH = 10;
+    for (int i = 0; i < pd.count; i++) {
+        int y = rowY + i * rowH;
+        bool on = i == s;
+        Item it = pd.rows[i].item;
+        bool dim = it == I_CONTINUE && !o.hasSaves;
+        uint32_t col = on ? 0xFFFFD040 : dim ? 0xFF686870 : 0xFFC8C8C8;
+        if (on) ui::drawText(dst, labelX - 10, y, ">", 1, col);
+        ui::drawText(dst, labelX, y, pd.rows[i].label, 1, col);
+        std::string v = valueText(it, o);
+        if (!v.empty()) ui::drawText(dst, valueX, y, v.c_str(), 1, on ? 0xFFFFFFFF : 0xFF909090);
+    }
+
+    // The selected save slot, while a save row is chosen.
+    Item cur = pd.rows[s].item;
+    if (cur == I_CONTINUE || cur == I_SLOT || cur == I_LOAD) {
+        const int px = W - THUMB_W - 22, py = rowY + 8;
+        int slot = o.slot;
+        const SlotInfo& si = slots[slot];
+        ui::frame(dst, px - 1, py - 1, px + THUMB_W + 1, py + THUMB_H + 1, 0xFF707070);
+        if (si.used && int(si.thumb.size()) == THUMB_W * THUMB_H) {
+            for (int y = 0; y < THUMB_H; y++)
+                std::memcpy(dst + (py + y) * W + px, &si.thumb[size_t(y) * THUMB_W], THUMB_W * 4);
+        } else {
+            ui::fillRect(dst, px, py, px + THUMB_W, py + THUMB_H, 0xFF101018);
+            ui::drawText(dst, px + THUMB_W / 2 - ui::textWidth("EMPTY", 1) / 2, py + THUMB_H / 2 - 3, "EMPTY", 1, 0xFF707070);
+        }
+        char cap[16];
+        std::snprintf(cap, sizeof(cap), "SLOT %d", slot + 1);
+        ui::drawText(dst, px + THUMB_W / 2 - ui::textWidth(cap, 1) / 2, py + THUMB_H + 4, cap, 1, 0xFFB8B8B8);
+    }
+
+    const char* help = status.empty() ? pd.rows[s].help : status.c_str();
+    ui::drawText(dst, W / 2 - ui::textWidth(help, 1) / 2, H - 26, help, 1, status.empty() ? 0xFF80C0FF : 0xFF60E080);
+    const char* hint = "ARROWS/D-PAD   ENTER/A   ESC/B: DEMO";
+    ui::drawText(dst, W / 2 - ui::textWidth(hint, 1) / 2, H - 13, hint, 1, 0xFF909090);
 }

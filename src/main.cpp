@@ -10,6 +10,7 @@
 #include <vector>
 #include <map>
 #include <functional>
+#include <filesystem>
 #include <algorithm>
 #include <cmath>
 #include "msx.h"
@@ -548,6 +549,21 @@ int main(int argc, char** argv) {
         std::vector<float> audioOut;   // interleaved stereo
         AudioFX headlessFx;
         ScreenTransition htrans;
+        // The main menu over the demo, as the window shows it.
+        PauseMenu titleMenu;
+        PauseOptions titleOpts;
+        titleOpts.levelNames = StartMenu::LEVEL_NAMES;
+        titleOpts.levelCount = StartMenu::LEVELS;
+        SlotInfo noSlots[PauseMenu::SLOTS];
+        auto renderMenus = [&]() {
+            if (menu.visible) {
+                if (!titleMenu.open) titleMenu.showTitle();
+                titleMenu.render(msx.vdp.fb, disp, titleOpts, noSlots);
+            } else {
+                titleMenu.open = false;
+                std::memcpy(disp, msx.vdp.fb, sizeof(disp));
+            }
+        };
         events::Watcher hwatch;
         particles::System hparts;
         hparts.embers = cfg.particles;
@@ -610,7 +626,7 @@ int main(int argc, char** argv) {
             msx.psg.samples.clear();
             if (rewindTest) headlessRewind.push(msx);
             // Same screen-transition handling as the live picture (1x, flat).
-            menu.render(msx.vdp.fb, disp);
+            renderMenus();
             htrans.enabled = cfg.transitions;
             htrans.observe(msx.vdp.fb, findHero(msx));
             if (!menu.visible) htrans.process(disp, 1);
@@ -625,7 +641,7 @@ int main(int argc, char** argv) {
             int stepped = 0;
             while (stepped < rewindTest && headlessRewind.pop(msx)) stepped++;
             std::printf("rewound %d frames\n", stepped);
-            menu.render(msx.vdp.fb, disp);
+            renderMenus();
         }
         if (!shotPath.empty() && !shotEvery) saveBMP(disp, shotPath);
         if (!menuShotPath.empty()) {
@@ -986,6 +1002,8 @@ int main(int argc, char** argv) {
     opts.filterCount = FILTERS;
     opts.gradeNames = grade::NAMES;
     opts.gradeCount = grade::MODES;
+    opts.levelNames = StartMenu::LEVEL_NAMES;
+    opts.levelCount = StartMenu::LEVELS;
 
     // Slot 1 keeps the old hero.state name; a thumbnail follows the snapshot in the file.
     static const char THUMB_MAGIC[8] = {'H', 'E', 'R', 'O', 'T', 'H', 'M', 'B'};
@@ -1104,7 +1122,19 @@ int main(int argc, char** argv) {
         syncControls();
         syncConfig();
     };
-    auto openPauseMenu = [&]() {
+    // The newest save slot (by file time), or -1 when there are none.
+    auto newestSlot = [&]() {
+        int best = -1;
+        std::filesystem::file_time_type bestTime{};
+        for (int i = 0; i < PauseMenu::SLOTS; i++) {
+            if (!slots[i].used) continue;
+            std::error_code ec;
+            auto t = std::filesystem::last_write_time(slotPath(i), ec);
+            if (!ec && (best < 0 || t > bestTime)) { best = i; bestTime = t; }
+        }
+        return best;
+    };
+    auto openPauseMenu = [&](bool title = false) {   // title: the main menu over the demo
         opts.view3d = view3d;
         opts.camera = camera;
         opts.filter = filterIdx;
@@ -1130,7 +1160,8 @@ int main(int argc, char** argv) {
         releaseInputs();
         rewinding = false;
         fast = false;
-        pmenu.show();
+        opts.hasSaves = newestSlot() >= 0;
+        if (title) pmenu.showTitle(); else pmenu.show();
     };
     auto applyOptions = [&]() {
         view3d = opts.view3d && texHD;
@@ -1188,6 +1219,12 @@ int main(int argc, char** argv) {
         msx.vdp.spriteLimit = opts.spriteLimit;
         syncConfig();
     };
+    auto startGame = [&](int level) {   // from the title: press the game's own number key
+        opts.startLevel = level;
+        menu.start(level);
+        pmenu.open = false;
+        releaseInputs();
+    };
     auto menuInput = [&](PauseMenu::Key k) {
         PauseMenu::Result r = pmenu.input(k, opts);
         char msg[40];
@@ -1207,6 +1244,15 @@ int main(int argc, char** argv) {
             notify("Reset");
             break;
         case PauseMenu::CLEAR_TIMES: timer.clearBest(); pmenu.status = "BEST TIMES CLEARED"; break;
+        case PauseMenu::START: startGame(opts.startLevel); break;
+        case PauseMenu::CONTINUE: {
+            int n = newestSlot();
+            if (n < 0) pmenu.status = "NO SAVES YET";
+            else if (loadSlot(n)) { opts.slot = n; pmenu.open = false; notify("Loaded slot " + std::to_string(n + 1)); }
+            else pmenu.status = "LOAD FAILED";
+            break;
+        }
+        case PauseMenu::DEMO: menu.watchDemo(); break;
         case PauseMenu::RESET_CONTROLS: resetControls(); pmenu.status = "DEFAULT CONTROLS"; break;
         case PauseMenu::QUIT: running = false; break;
         default: break;
@@ -1246,6 +1292,11 @@ int main(int argc, char** argv) {
                         continue;
                     }
                     if (!down) continue;
+                    if (pmenu.title() && !ev.key.repeat) {   // 1-5 start the game at a level, as in the game itself
+                        int n = sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_5 ? sc - SDL_SCANCODE_1
+                              : sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_5 ? sc - SDL_SCANCODE_KP_1 : -1;
+                        if (n >= 0) { startGame(n); continue; }
+                    }
                     if (sc == SDL_SCANCODE_UP) menuInput(PauseMenu::UP);
                     else if (sc == SDL_SCANCODE_DOWN) menuInput(PauseMenu::DOWN);
                     else if (sc == SDL_SCANCODE_LEFT) menuInput(PauseMenu::LEFT);
@@ -1265,9 +1316,9 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (down && !ev.key.repeat) {
-                    // Esc opens the pause menu, except on the level-select screen where it goes back.
-                    if (sc == SDL_SCANCODE_F1 || sc == SDL_SCANCODE_PAUSE || (sc == SDL_SCANCODE_ESCAPE && !menu.visible)) {
-                        openPauseMenu();
+                    // Esc opens the pause menu (the main menu while the demo plays).
+                    if (sc == SDL_SCANCODE_F1 || sc == SDL_SCANCODE_PAUSE || sc == SDL_SCANCODE_ESCAPE) {
+                        openPauseMenu(StartMenu::inDemo(msx) && cfg.startMenu);
                         continue;
                     }
                     bool alt = ev.key.keysym.mod & KMOD_ALT;
@@ -1322,18 +1373,6 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (sc == SDL_SCANCODE_TAB) { fast = down; continue; }
-                // Starting-level menu takes navigation keys while it is shown.
-                if (down && menu.visible) {
-                    bool used = false;
-                    if (sc == SDL_SCANCODE_UP) used = menu.action(StartMenu::UP);
-                    else if (sc == SDL_SCANCODE_DOWN) used = menu.action(StartMenu::DOWN);
-                    else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE)
-                        used = menu.action(StartMenu::CONFIRM);
-                    else if (sc == SDL_SCANCODE_ESCAPE) used = menu.action(StartMenu::CANCEL);
-                    else if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_5) used = menu.digit(sc - SDL_SCANCODE_1 + 1);
-                    else if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_5) used = menu.digit(sc - SDL_SCANCODE_KP_1 + 1);
-                    if (used) continue;
-                }
                 // Arrow keys are tracked separately so the gamepad can share them.
                 int dirBit = sc == cfg.keys[KEY_UP] ? 1 : sc == cfg.keys[KEY_DOWN] ? 2 : sc == cfg.keys[KEY_LEFT] ? 4 : sc == cfg.keys[KEY_RIGHT] ? 8 : 0;
                 if (dirBit) {
@@ -1367,7 +1406,8 @@ int main(int argc, char** argv) {
                         if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_BACK) pmenu.capture = -1;
                         break;
                     }
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) menuInput(PauseMenu::UP);
+                    if (pmenu.title() && b == SDL_CONTROLLER_BUTTON_START) startGame(opts.startLevel);
+                    else if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) menuInput(PauseMenu::UP);
                     else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) menuInput(PauseMenu::DOWN);
                     else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) menuInput(PauseMenu::LEFT);
                     else if (b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) menuInput(PauseMenu::RIGHT);
@@ -1386,16 +1426,8 @@ int main(int argc, char** argv) {
                 // (in the demo loop it still starts a game).
                 if (down && (b == SDL_CONTROLLER_BUTTON_GUIDE ||
                              (b == SDL_CONTROLLER_BUTTON_START && !menu.visible && !StartMenu::inDemo(msx)))) {
-                    openPauseMenu();
+                    openPauseMenu(StartMenu::inDemo(msx) && cfg.startMenu);
                     break;
-                }
-                if (down && menu.visible) {
-                    bool used = false;
-                    if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) used = menu.action(StartMenu::UP);
-                    else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) used = menu.action(StartMenu::DOWN);
-                    else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_START) used = menu.action(StartMenu::CONFIRM);
-                    else if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_BACK) used = menu.action(StartMenu::CANCEL);
-                    if (used) break;
                 }
                 int dirBit = b == SDL_CONTROLLER_BUTTON_DPAD_UP ? 1 : b == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? 2 :
                              b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? 4 : b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? 8 : 0;
@@ -1417,8 +1449,6 @@ int main(int argc, char** argv) {
                 int v = ev.caxis.value;
                 if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
                     int zone = v < -dead ? -1 : v > dead ? 1 : 0;
-                    if (menu.visible && zone != stickZone && zone != 0)
-                        menu.action(zone < 0 ? StartMenu::UP : StartMenu::DOWN);
                     if (pmenu.open && zone != stickZone && zone != 0)
                         menuInput(zone < 0 ? PauseMenu::UP : PauseMenu::DOWN);
                     stickZone = zone;
@@ -1465,7 +1495,7 @@ int main(int argc, char** argv) {
             trans.cancel();
             effectsReset();
             livingCam.primed = false;
-        } else if (!paused && !pmenu.open) {
+        } else if (!paused && (!pmenu.open || pmenu.title())) {   // the demo plays on behind the main menu
             rewindEmptyShown = false;
             int runs = fast ? 4 : 1;
             for (int i = 0; i < runs; i++) {
@@ -1525,13 +1555,16 @@ int main(int argc, char** argv) {
         fx::Hero hero = aheadShown ? aheadHero : findHero(msx);
         trans.enabled = cfg.transitions && !fast;
         if (emulated) trans.observe(msx.vdp.fb, hero);
+        // The main menu comes up over the demo loop and goes once a game is under way.
+        if (menu.visible && !pmenu.open) openPauseMenu(true);
+        if (pmenu.title() && !menu.visible && !StartMenu::inDemo(msx)) pmenu.open = false;
         if (pmenu.open) {
             trans.cancel();
             pmenu.render(msx.vdp.fb, disp, opts, slots);
         } else {
-            menu.render(msx.vdp.fb, disp);
+            std::memcpy(disp, msx.vdp.fb, sizeof(disp));
         }
-        bool overlay = menu.visible || pmenu.open;   // menus are drawn flat, without effects
+        bool overlay = pmenu.open;   // menus are drawn flat, without effects
         bool relief = view3d && texHD && !overlay;
         bool hd = relief || filterIdx == FILTER_HD;
         // Background layer: the open cave is left see-through so the far rock shows behind it.
@@ -1822,7 +1855,7 @@ int main(int argc, char** argv) {
         } else {
             double interval = frameMs;
             bool catchUp = false;
-            if (audio && !paused && !pmenu.open && !rewindingNow) {
+            if (audio && !paused && (!pmenu.open || pmenu.title()) && !rewindingNow) {
                 double bytesPerFrame = want.freq * 2 * sizeof(float) / 59.922;   // stereo floats as queued
                 double queued = SDL_GetQueuedAudioSize(audio) / bytesPerFrame;
                 interval *= 1.0 + std::clamp(0.004 * (queued - 3.0), -0.01, 0.01);

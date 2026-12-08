@@ -11,13 +11,16 @@ Put your cartridge ROM next to `hero.exe` as `hero.rom` (or set `rom = ...` in
 `hero.ini`, or drag the ROM onto `hero.exe`), then start `bin\hero.exe`.
 `SDL2.dll` must stay next to the exe.
 
-## Starting-level menu
+## Main menu
 
-While the game's demo loop plays, the runtime shows a "Starting level" menu
-(Level 1, 5, 9, 13, PRO). Pick with Up/Down + Enter, keys 1–5, or the gamepad
-(D-pad + A/Start). Esc / B hides it and lets the demo run; it comes back after
-a reset (F8). The menu only presses the game's own number keys. Turn it off
-with `start_menu = 0` in `hero.ini`.
+While the game's demo loop plays, the runtime shows its main menu over it, with
+the demo still running behind: **Start game** at the chosen **Level** (1, 5, 9,
+13 or PRO; keys 1–5 start straight away), **Continue** from the newest save,
+**Load game** from any of the four slots (with a thumbnail), the **Video**,
+**Audio**, **Gameplay** and **Controls** pages, **Watch demo** and **Quit**.
+Esc / B watches the demo; Esc brings the menu back. Gamepad: D-pad, A, and Start
+to start. The menu only presses the game's own number keys to start a game. Turn
+it off with `start_menu = 0` in `hero.ini`.
 
 ## Controls
 
@@ -31,7 +34,7 @@ with `start_menu = 0` in `hero.ini`.
 | Rewind (hold)       | Backspace         | LB                      |
 
 Every other PC key is passed to the MSX keyboard (letters, digits, F2–F5,
-Enter, Shift, Ctrl...). Esc opens the pause menu (on the level-select screen it goes back).
+Enter, Shift, Ctrl...). Esc opens the pause menu (the main menu during the demo).
 
 The pause menu's **Controls** page changes them: pick a row, press Enter, then the new
 key (Esc keeps the old one; a key already in use swaps places). Each gamepad face
@@ -70,8 +73,8 @@ the background around them. F4 cycles the camera: above-left, above,
 above-right, low, steep. The default is 2.5D with the above-left camera and the
 `hd` filter, for a more modern look: it shows both the lit top faces of the
 ledges you land on and the left faces of walls. Press F5 for the flat picture
-and F10 to pick the "sharp" filter for the original look. The starting-level
-menu is always shown flat.
+and F10 to pick the "sharp" filter for the original look. The menus are
+always shown flat.
 
 The filter still applies in 2.5D: with `hd` (the default) the relief follows
 the smoothed outlines and uses the smoothed colours; any other filter gives
@@ -235,7 +238,8 @@ No ROM is included in this repository; supply your own.
 - `src/audiofx.cpp` – stereo cave reverb and low-pass
 - `src/transition.cpp` – slide between screens
 - `src/rewind.cpp` – ring buffer of snapshots for rewind
-- `src/pausemenu.cpp` – pause menu with save slots and thumbnails
+- `src/pausemenu.cpp` – the main menu and pause menu, their pages, save slots with thumbnails
+- `src/menu.cpp` – starts a game from the main menu (presses the game's own number keys)
 - `src/ui.cpp` – the runtime's own pixel font and drawing helpers
 - `src/events.cpp` – spots explosions, kills, deaths and laser hits in the running game
 - `src/particles.cpp` – sparks, smoke, rubble and embers

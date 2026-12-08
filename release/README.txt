@@ -8,7 +8,8 @@ H.E.R.O. MSX cartridge ROM.
    (or drag the ROM file onto hero.exe).
 2. Run hero.exe.
 
-Starting-level menu: Up/Down + Enter, or keys 1-5 (Level 1, 5, 9, 13, PRO).
+Main menu:  shown over the demo: start at level 1, 5, 9, 13 or PRO (or keys 1-5),
+            continue from the newest save, load, settings pages, watch demo, quit.
 
 Controls:   Arrow keys = move/fly    Space = fire    End = pause (MSX STOP)
 Gamepad:    D-pad/stick = move   A/Y = fire   Start = start game   Back = pause

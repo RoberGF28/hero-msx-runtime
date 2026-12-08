@@ -41,6 +41,11 @@ struct PauseOptions {
     bool rumble = true;   // gamepad rumble
     bool spriteLimit = false;
     int slot = 0;         // 0..SLOTS-1
+    // Title page
+    int startLevel = 0;   // index into levelNames
+    const char* const* levelNames = nullptr;
+    int levelCount = 0;
+    bool hasSaves = false;
 };
 
 struct SlotInfo {
@@ -52,19 +57,23 @@ class PauseMenu {
 public:
     static const int THUMB_W = 68, THUMB_H = 52, SLOTS = 4;
     enum Key { UP, DOWN, LEFT, RIGHT, OK, BACK };
-    enum Result { NONE, CLOSE, CHANGED, SAVE, LOAD, RESET, QUIT, CLEAR_TIMES, RESET_CONTROLS };
-    enum Page { ROOT, VIDEO, AUDIO, GAMEPLAY, CONTROLS, PAGES };
+    enum Result { NONE, CLOSE, CHANGED, SAVE, LOAD, RESET, QUIT, CLEAR_TIMES, RESET_CONTROLS, START, CONTINUE, DEMO };
+    enum Page { ROOT, VIDEO, AUDIO, GAMEPLAY, CONTROLS, TITLE, PAGES };
 
     bool open = false;
     std::string status;   // one-line message shown in the panel
     int capture = -1;     // waiting for a key for this binding (the front-end feeds it)
 
-    void show() { open = true; status.clear(); page = ROOT; capture = -1; }
+    void show() { open = true; status.clear(); page = home = ROOT; capture = -1; }
+    // The main menu over the demo loop (the game keeps running behind it).
+    void showTitle() { open = true; status.clear(); page = home = TITLE; capture = -1; }
+    bool title() const { return open && home == TITLE; }
     Result input(Key k, PauseOptions& o);
     // game: the framebuffer (VDP::FB_W x VDP::FB_H); dst gets game + menu.
     void render(const uint32_t* game, uint32_t* dst, const PauseOptions& o, const SlotInfo* slots) const;
 
 private:
-    int page = ROOT;
+    int page = ROOT, home = ROOT;
+    void renderTitle(uint32_t* dst, const PauseOptions& o, const SlotInfo* slots) const;
     int sel[PAGES] = {};
 };
