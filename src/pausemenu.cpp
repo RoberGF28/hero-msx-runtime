@@ -8,9 +8,56 @@
 
 namespace {
 
-enum Item { I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_VIEW3D, I_CAMERA, I_FILTER, I_EFFECTS, I_RUMBLE, I_REWIND, I_REVERB, I_VOLUME, I_FULLSCREEN, I_WIDESCREEN, I_RESET, I_QUIT, COUNT };
-const char* const LABELS[COUNT] = {"RESUME", "SAVE SLOT", "SAVE GAME", "LOAD GAME", "2.5D VIEW", "CAMERA", "FILTER",
-                                   "EFFECTS", "RUMBLE", "REWIND", "REVERB", "VOLUME", "FULLSCREEN", "WIDESCREEN", "RESET GAME", "QUIT"};
+enum Item {
+    I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_RESET, I_QUIT,
+    I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_EFFECTS, I_TRANSITIONS, I_SPRITES,
+    I_VOLUME, I_REVERB, I_RUMBLE,
+    I_REWIND,
+    I_BACK,
+};
+
+struct Row { Item item; const char* label; const char* help; };
+
+const Row ROOT_ROWS[] = {
+    {I_RESUME, "RESUME", "BACK TO THE GAME"},
+    {I_SLOT, "SAVE SLOT", "PICK ONE OF FOUR SLOTS"},
+    {I_SAVE, "SAVE GAME", "SAVE TO THE SLOT (F6)"},
+    {I_LOAD, "LOAD GAME", "LOAD FROM THE SLOT (F7)"},
+    {I_TO_VIDEO, "VIDEO", "PICTURE, 2.5D VIEW AND EFFECTS"},
+    {I_TO_AUDIO, "AUDIO", "SOUND AND RUMBLE"},
+    {I_TO_GAMEPLAY, "GAMEPLAY", "REWIND AND HELPERS"},
+    {I_RESET, "RESET GAME", "RESTART THE MACHINE (F8)"},
+    {I_QUIT, "QUIT", "CLOSE THE PROGRAM"},
+};
+const Row VIDEO_ROWS[] = {
+    {I_VIEW3D, "2.5D VIEW", "RELIEF VIEW OF THE CAVE (F5)"},
+    {I_CAMERA, "CAMERA", "2.5D VIEWPOINT (F4)"},
+    {I_FILTER, "FILTER", "HOW THE PIXELS ARE SCALED (F10)"},
+    {I_WIDESCREEN, "WIDESCREEN", "FILL: BIGGER GAME, GLOW: SOFT SIDES"},
+    {I_FULLSCREEN, "FULLSCREEN", "ALSO F11 OR ALT+ENTER"},
+    {I_EFFECTS, "EFFECTS", "LIGHT, PARTICLES, SHAKE, REVERB (F3)"},
+    {I_TRANSITIONS, "TRANSITIONS", "SLIDE BETWEEN SCREENS"},
+    {I_SPRITES, "SPRITE LIMIT", "ORIGINAL FLICKER (F9)"},
+    {I_BACK, "BACK", ""},
+};
+const Row AUDIO_ROWS[] = {
+    {I_VOLUME, "VOLUME", ""},
+    {I_REVERB, "REVERB", "CAVE ECHO (WITH EFFECTS ON)"},
+    {I_RUMBLE, "RUMBLE", "GAMEPAD RUMBLE"},
+    {I_BACK, "BACK", ""},
+};
+const Row GAMEPLAY_ROWS[] = {
+    {I_REWIND, "REWIND", "HOLD BACKSPACE OR LEFT SHOULDER"},
+    {I_BACK, "BACK", ""},
+};
+
+struct PageDef { const char* title; const Row* rows; int count; };
+const PageDef PAGE_DEFS[PauseMenu::PAGES] = {
+    {"PAUSED", ROOT_ROWS, int(sizeof(ROOT_ROWS) / sizeof(Row))},
+    {"VIDEO", VIDEO_ROWS, int(sizeof(VIDEO_ROWS) / sizeof(Row))},
+    {"AUDIO", AUDIO_ROWS, int(sizeof(AUDIO_ROWS) / sizeof(Row))},
+    {"GAMEPLAY", GAMEPLAY_ROWS, int(sizeof(GAMEPLAY_ROWS) / sizeof(Row))},
+};
 
 std::string upper(const char* s) {
     std::string r = s ? s : "";
@@ -18,35 +65,71 @@ std::string upper(const char* s) {
     return r;
 }
 
-int wrap(int v, int n) { return (v % n + n) % n; }
+int wrap(int v, int n) { return n > 0 ? (v % n + n) % n : 0; }
+
+const char* onOff(bool b) { return b ? "ON" : "OFF"; }
+
+std::string valueText(Item it, const PauseOptions& o) {
+    char buf[32];
+    switch (it) {
+    case I_SLOT: std::snprintf(buf, sizeof(buf), "< %d >", o.slot + 1); return buf;
+    case I_TO_VIDEO: case I_TO_AUDIO: case I_TO_GAMEPLAY: return ">";
+    case I_VIEW3D: return onOff(o.view3d);
+    case I_CAMERA: return upper(o.cameraNames ? o.cameraNames[o.camera] : "");
+    case I_FILTER: return upper(o.filterNames ? o.filterNames[o.filter] : "");
+    case I_WIDESCREEN: return o.widescreen == 2 ? "FILL" : o.widescreen == 1 ? "GLOW" : "OFF";
+    case I_FULLSCREEN: return onOff(o.fullscreen);
+    case I_EFFECTS: return onOff(o.effects);
+    case I_TRANSITIONS: return onOff(o.transitions);
+    case I_SPRITES: return onOff(o.spriteLimit);
+    case I_VOLUME: std::snprintf(buf, sizeof(buf), "%d%%", o.volume); return buf;
+    case I_REVERB: std::snprintf(buf, sizeof(buf), "%d%%", o.reverb); return buf;
+    case I_RUMBLE: return onOff(o.rumble);
+    case I_REWIND: return onOff(o.rewind);
+    default: return "";
+    }
+}
 
 }  // namespace
 
 PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     if (!open) return NONE;
-    if (k == BACK) { open = false; return CLOSE; }
-    if (k == UP) { sel = wrap(sel - 1, COUNT); return NONE; }
-    if (k == DOWN) { sel = wrap(sel + 1, COUNT); return NONE; }
+    const PageDef& pd = PAGE_DEFS[page];
+    int& s = sel[page];
+    if (k == BACK) {
+        status.clear();
+        if (page != ROOT) { page = ROOT; return NONE; }
+        open = false;
+        return CLOSE;
+    }
+    if (k == UP) { s = wrap(s - 1, pd.count); return NONE; }
+    if (k == DOWN) { s = wrap(s + 1, pd.count); return NONE; }
 
     int step = k == LEFT ? -1 : 1;   // OK acts like "next value" on option rows
     status.clear();
-    switch (sel) {
+    switch (pd.rows[s].item) {
     case I_RESUME: if (k == OK) { open = false; return CLOSE; } return NONE;
     case I_SLOT: o.slot = wrap(o.slot + step, SLOTS); return CHANGED;
     case I_SAVE: return k == OK ? SAVE : NONE;
     case I_LOAD: return k == OK ? LOAD : NONE;
+    case I_TO_VIDEO: if (k != LEFT) page = VIDEO; return NONE;
+    case I_TO_AUDIO: if (k != LEFT) page = AUDIO; return NONE;
+    case I_TO_GAMEPLAY: if (k != LEFT) page = GAMEPLAY; return NONE;
+    case I_RESET: return k == OK ? RESET : NONE;
+    case I_QUIT: return k == OK ? QUIT : NONE;
+    case I_BACK: if (k == OK) page = ROOT; return NONE;
     case I_VIEW3D: o.view3d = !o.view3d; return CHANGED;
     case I_CAMERA: o.camera = wrap(o.camera + step, o.cameraCount); return CHANGED;
     case I_FILTER: o.filter = wrap(o.filter + step, o.filterCount); return CHANGED;
+    case I_WIDESCREEN: o.widescreen = wrap(o.widescreen - step, 3); return CHANGED;   // FILL, GLOW, OFF
+    case I_FULLSCREEN: o.fullscreen = !o.fullscreen; return CHANGED;
     case I_EFFECTS: o.effects = !o.effects; return CHANGED;
+    case I_TRANSITIONS: o.transitions = !o.transitions; return CHANGED;
+    case I_SPRITES: o.spriteLimit = !o.spriteLimit; return CHANGED;
+    case I_VOLUME: o.volume = std::clamp(o.volume + step * 5, 0, 100); return CHANGED;
+    case I_REVERB: o.reverb = std::clamp(o.reverb + step * 5, 0, 100); return CHANGED;
     case I_RUMBLE: o.rumble = !o.rumble; return CHANGED;
     case I_REWIND: o.rewind = !o.rewind; return CHANGED;
-    case I_REVERB: o.reverb = std::clamp(o.reverb + step * 5, 0, 100); return CHANGED;
-    case I_VOLUME: o.volume = std::clamp(o.volume + step * 5, 0, 100); return CHANGED;
-    case I_FULLSCREEN: o.fullscreen = !o.fullscreen; return CHANGED;
-    case I_WIDESCREEN: o.widescreen = wrap(o.widescreen - step, 3); return CHANGED;   // FILL, GLOW, OFF
-    case I_RESET: return k == OK ? RESET : NONE;
-    case I_QUIT: return k == OK ? QUIT : NONE;
     }
     return NONE;
 }
@@ -60,55 +143,45 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
     ui::darken(dst, x0, y0, x1, y1, 2, 18);
     ui::frame(dst, x0, y0, x1, y1, 0xFFB0B0B0);
 
-    const char* title = "PAUSED";
-    ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(title, 2) / 2, y0 + 6, title, 2, 0xFFFFFFFF);
+    const PageDef& pd = PAGE_DEFS[page];
+    ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(pd.title, 2) / 2, y0 + 6, pd.title, 2, 0xFFFFFFFF);
 
-    const int labelX = x0 + 16, valueX = x0 + 96, rowY = y0 + 27, rowH = 9;
-    for (int i = 0; i < COUNT; i++) {
+    const bool root = page == ROOT;
+    const int labelX = x0 + 16, valueX = root ? x0 + 96 : x0 + 110, rowY = y0 + 30, rowH = root ? 12 : 11;
+    const int s = sel[page];
+    for (int i = 0; i < pd.count; i++) {
         int y = rowY + i * rowH;
-        bool on = i == sel;
+        bool on = i == s;
         uint32_t col = on ? 0xFFFFD040 : 0xFFB8B8B8;
         if (on) ui::drawText(dst, x0 + 6, y, ">", 1, col);
-        ui::drawText(dst, labelX, y, LABELS[i], 1, col);
-
-        std::string v;
-        char buf[32];
-        switch (i) {
-        case I_SLOT: std::snprintf(buf, sizeof(buf), "< %d >", o.slot + 1); v = buf; break;
-        case I_VIEW3D: v = o.view3d ? "ON" : "OFF"; break;
-        case I_CAMERA: v = upper(o.cameraNames ? o.cameraNames[o.camera] : ""); break;
-        case I_FILTER: v = upper(o.filterNames ? o.filterNames[o.filter] : ""); break;
-        case I_EFFECTS: v = o.effects ? "ON" : "OFF"; break;
-        case I_RUMBLE: v = o.rumble ? "ON" : "OFF"; break;
-        case I_REWIND: v = o.rewind ? "ON" : "OFF"; break;
-        case I_REVERB: std::snprintf(buf, sizeof(buf), "%d%%", o.reverb); v = buf; break;
-        case I_VOLUME: std::snprintf(buf, sizeof(buf), "%d%%", o.volume); v = buf; break;
-        case I_FULLSCREEN: v = o.fullscreen ? "ON" : "OFF"; break;
-        case I_WIDESCREEN: v = o.widescreen == 2 ? "FILL" : o.widescreen == 1 ? "GLOW" : "OFF"; break;
-        default: break;
-        }
+        ui::drawText(dst, labelX, y, pd.rows[i].label, 1, col);
+        std::string v = valueText(pd.rows[i].item, o);
         if (!v.empty()) ui::drawText(dst, valueX, y, v.c_str(), 1, on ? 0xFFFFFFFF : 0xFF909090);
     }
 
-    // Thumbnail of the selected save slot.
-    const int tx = x1 - THUMB_W - 12, ty = rowY + 2;
-    const SlotInfo& s = slots[o.slot];
-    ui::frame(dst, tx - 1, ty - 1, tx + THUMB_W + 1, ty + THUMB_H + 1, 0xFF707070);
-    if (s.used && int(s.thumb.size()) == THUMB_W * THUMB_H) {
-        for (int y = 0; y < THUMB_H; y++)
-            std::memcpy(dst + (ty + y) * VDP::FB_W + tx, &s.thumb[size_t(y) * THUMB_W], THUMB_W * 4);
-    } else {
-        ui::fillRect(dst, tx, ty, tx + THUMB_W, ty + THUMB_H, 0xFF101018);
-        ui::drawText(dst, tx + THUMB_W / 2 - ui::textWidth("EMPTY", 1) / 2, ty + THUMB_H / 2 - 3, "EMPTY", 1, 0xFF707070);
+    if (root) {
+        // Thumbnail of the selected save slot.
+        const int tx = x1 - THUMB_W - 12, ty = rowY + 2;
+        const SlotInfo& si = slots[o.slot];
+        ui::frame(dst, tx - 1, ty - 1, tx + THUMB_W + 1, ty + THUMB_H + 1, 0xFF707070);
+        if (si.used && int(si.thumb.size()) == THUMB_W * THUMB_H) {
+            for (int y = 0; y < THUMB_H; y++)
+                std::memcpy(dst + (ty + y) * VDP::FB_W + tx, &si.thumb[size_t(y) * THUMB_W], THUMB_W * 4);
+        } else {
+            ui::fillRect(dst, tx, ty, tx + THUMB_W, ty + THUMB_H, 0xFF101018);
+            ui::drawText(dst, tx + THUMB_W / 2 - ui::textWidth("EMPTY", 1) / 2, ty + THUMB_H / 2 - 3, "EMPTY", 1, 0xFF707070);
+        }
+        char cap[16];
+        std::snprintf(cap, sizeof(cap), "SLOT %d", o.slot + 1);
+        ui::drawText(dst, tx + THUMB_W / 2 - ui::textWidth(cap, 1) / 2, ty + THUMB_H + 4, cap, 1, 0xFFB8B8B8);
+        if (!status.empty())
+            ui::drawText(dst, tx + THUMB_W / 2 - ui::textWidth(status.c_str(), 1) / 2, ty + THUMB_H + 16, status.c_str(), 1,
+                         0xFF60E080);
     }
-    char cap[16];
-    std::snprintf(cap, sizeof(cap), "SLOT %d", o.slot + 1);
-    ui::drawText(dst, tx + THUMB_W / 2 - ui::textWidth(cap, 1) / 2, ty + THUMB_H + 4, cap, 1, 0xFFB8B8B8);
 
-    if (!status.empty())
-        ui::drawText(dst, tx + THUMB_W / 2 - ui::textWidth(status.c_str(), 1) / 2, ty + THUMB_H + 16, status.c_str(), 1,
-                     0xFF60E080);
-
-    const char* hint = "ARROWS/D-PAD   ENTER/A   ESC/B: BACK";
+    // What the selected row does, then the keys.
+    const char* help = status.empty() || root ? pd.rows[s].help : status.c_str();
+    if (help && *help) ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(help, 1) / 2, y1 - 24, help, 1, 0xFF80C0FF);
+    const char* hint = root ? "ARROWS/D-PAD   ENTER/A   ESC/B: BACK" : "LEFT/RIGHT: CHANGE   ESC/B: BACK";
     ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(hint, 1) / 2, y1 - 11, hint, 1, 0xFF909090);
 }

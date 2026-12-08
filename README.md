@@ -127,15 +127,18 @@ carry on from that moment. Turn it off with `rewind = 0` or in the pause menu.
 
 ## Pause menu (Esc, F1, Pause, or Start / Guide on a gamepad)
 
-Arrows or the d-pad move, Enter / A changes or confirms, Esc / B closes. The menu has:
+Arrows or the d-pad move, Enter / A changes or confirms, Esc / B goes back. The menu has:
 
 - **Four save slots**, each shown with a thumbnail of the moment it was saved.
   F6 / F7 save and load whichever slot is selected here.
-- **Settings**: 2.5D view, camera, filter, effects, rumble, rewind, reverb, volume,
-  fullscreen, widescreen.
-  Changes apply right away and last until you quit; set the
-  defaults in `hero.ini`.
+- **Video**: 2.5D view, camera, filter, widescreen, fullscreen, effects, transitions,
+  sprite limit.
+- **Audio**: volume, reverb, rumble.
+- **Gameplay**: rewind.
 - **Reset game** and **Quit**.
+
+Changes apply right away and are saved to `hero.ini` when the menu closes (the F-key
+toggles are saved too, when you quit).
 
 ## Settings (`hero.ini`)
 
@@ -161,7 +164,8 @@ No ROM is included in this repository; supply your own.
              [--input "1@200-206;RIGHT@300-420"] [--wav out.wav] [--trace N] [--dump-sprites]
              [--shot-from N] [--trace-hero] [--trace-sprites] [--trace-events] [--watch C15B,C031]
              [--rewind-test N] [--menu-shot out.bmp]
-    hero.exe [--input "..."] --window-shot N out.bmp   (windowed: save the rendered frame N, then quit)
+    hero.exe [--input "..."] --window-shot N out.bmp   (windowed: save the rendered frame N, then quit;
+             --input also takes P_OPEN, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_OK, P_BACK for the pause menu)
     hero.exe --perf        (windowed; logs frame timings to perf.log every 2 s)
 
 ## Source layout

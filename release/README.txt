@@ -15,7 +15,8 @@ Gamepad:    D-pad/stick = move   A/Y = fire   Start = start game   Back = pause
             Start (in game) or Guide = pause menu   LB (hold) = rewind
             Rumble on explosions, kills and deaths (turn off in the pause menu)
 
-Hotkeys:    Esc, F1 or Pause = pause menu (settings, 4 save slots with thumbnails, reset, quit)
+Hotkeys:    Esc, F1 or Pause = pause menu (4 save slots with thumbnails, video, audio and
+            gameplay pages, reset, quit)
             Backspace (hold) rewind up to 10 seconds
             F6/F7 save/load the selected slot   F8 reset   F9 sprite flicker on/off
             F5 2.5D view (on by default)   F4 camera angle
@@ -27,7 +28,8 @@ Widescreen: the window is 16:9 and the cave fills its width, with the status bar
             as a strip below. Pause menu or widescreen = glow / off in hero.ini
             for a glow at the sides or the classic shape.
 
-Settings are stored in hero.ini (created on first run).
+Settings are stored in hero.ini (created on first run); the pause menu
+saves its changes there.
 
 SDL2.dll is from the SDL project (https://libsdl.org), zlib license,
 see SDL2-LICENSE.txt.

@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include "msx.h"
@@ -100,6 +101,7 @@ struct Config {
     float view3dDepth = 6.0f;           // wall height in pixels
     bool view3dShadows = true;
     // Modern effects (toggle all with F3)
+    bool effects = true;                // master switch for the effects below
     bool lighting = true;               // red rock glow, hero lamp, bloom (hd / 2.5D)
     bool livingCamera = true;           // 2.5D camera eases towards the hero
     bool reverb = true;                 // stereo cave reverb
@@ -149,6 +151,7 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "view_3d_camera") c.view3dCamera = std::clamp(std::atoi(v.c_str()), 0, view25d::CAMERA_PRESETS - 1);
         else if (k == "view_3d_depth") c.view3dDepth = std::clamp(float(std::atof(v.c_str())), 1.0f, 16.0f);
         else if (k == "view_3d_shadows") c.view3dShadows = b;
+        else if (k == "effects") c.effects = b;
         else if (k == "lighting") c.lighting = b;
         else if (k == "living_camera") c.livingCamera = b;
         else if (k == "reverb") c.reverb = b;
@@ -162,10 +165,10 @@ static void loadConfig(const std::string& path, Config& c) {
     }
 }
 
-static void writeDefaultConfig(const std::string& path, const Config& c) {
+static void writeConfig(const std::string& path, const Config& c) {
     std::ofstream f(path);
     if (!f) return;
-    f << "# H.E.R.O. MSX runtime settings\n"
+    f << "# H.E.R.O. MSX runtime settings (the pause menu saves its changes here)\n"
          "# Path to your cartridge ROM (relative to this folder or absolute)\n"
          "rom = " << c.rom << "\n"
          "# Window scale factor (window mode)\n"
@@ -197,6 +200,7 @@ static void writeDefaultConfig(const std::string& path, const Config& c) {
          "view_3d_shadows = " << (c.view3dShadows ? 1 : 0) << "\n"
          "# Modern effects (F3 toggles them all): lighting = red rock glow, hero lamp and bloom\n"
          "# (hd filter and 2.5D view); living_camera = 2.5D camera follows the hero; reverb = stereo cave reverb\n"
+         "effects = " << (c.effects ? 1 : 0) << "\n"
          "lighting = " << (c.lighting ? 1 : 0) << "\n"
          "living_camera = " << (c.livingCamera ? 1 : 0) << "\n"
          "reverb = " << (c.reverb ? 1 : 0) << "\n"
@@ -284,7 +288,7 @@ static bool saveBMP(const uint32_t* pixels, const std::string& path, int w = VDP
 }
 
 // Scripted input for headless testing: "KEY@start-end;KEY@start-end"  (frames)
-struct ScriptEvent { const MsxKey* key; int joyBit; int start, end; int menuAct = -1; };
+struct ScriptEvent { const MsxKey* key; int joyBit; int start, end; int menuAct = -1; int pauseAct = -1; };
 
 static std::vector<ScriptEvent> parseScript(const std::string& s) {
     std::vector<ScriptEvent> out;
@@ -300,7 +304,10 @@ static std::vector<ScriptEvent> parseScript(const std::string& s) {
         for (int i = 0; i < 6; i++) if (name == joyNames[i]) e.joyBit = i;
         static const char* menuNames[] = {"MENU_UP", "MENU_DOWN", "MENU_OK", "MENU_ESC"};
         for (int i = 0; i < 4; i++) if (name == menuNames[i]) e.menuAct = i;
-        if (e.key || e.joyBit >= 0 || e.menuAct >= 0) out.push_back(e);
+        // Pause menu keys (window only): P_UP, P_DOWN, P_LEFT, P_RIGHT, P_OK, P_BACK, and P_OPEN to open it.
+        static const char* pauseNames[] = {"P_UP", "P_DOWN", "P_LEFT", "P_RIGHT", "P_OK", "P_BACK", "P_OPEN"};
+        for (int i = 0; i < 7; i++) if (name == pauseNames[i]) e.pauseAct = i;
+        if (e.key || e.joyBit >= 0 || e.menuAct >= 0 || e.pauseAct >= 0) out.push_back(e);
     }
     return out;
 }
@@ -384,7 +391,7 @@ int main(int argc, char** argv) {
         else SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "H.E.R.O.", msg.c_str(), nullptr);
         return 1;
     }
-    if (!fileExists(cfgPath) && !headlessFrames) writeDefaultConfig(cfgPath, cfg);
+    if (!fileExists(cfgPath) && !headlessFrames) writeConfig(cfgPath, cfg);
 
     StartMenu menu;
     menu.enabled = cfg.startMenu;
@@ -495,6 +502,16 @@ int main(int argc, char** argv) {
             std::vector<uint32_t> img(size_t(VDP::FB_W) * VDP::FB_H);
             pm.render(msx.vdp.fb, img.data(), po, sl);
             saveBMP(img.data(), menuShotPath);
+            // Then each page the root links to (rows 4, 5, 6...), saved as <name>_page1.bmp and on.
+            std::string base = menuShotPath.size() > 4 ? menuShotPath.substr(0, menuShotPath.size() - 4) : menuShotPath;
+            for (int p = 1; p < PauseMenu::PAGES; p++) {
+                pm = PauseMenu();
+                pm.show();
+                for (int i = 0; i < 3 + p; i++) pm.input(PauseMenu::DOWN, po);
+                pm.input(PauseMenu::OK, po);
+                pm.render(msx.vdp.fb, img.data(), po, sl);
+                saveBMP(img.data(), base + "_page" + std::to_string(p) + ".bmp");
+            }
         }
         if (!hdShotPath.empty()) {
             std::vector<uint32_t> hd(size_t(VDP::FB_W) * VDP::FB_H * upscale::FACTOR * upscale::FACTOR);
@@ -705,7 +722,7 @@ int main(int argc, char** argv) {
     bool view3d = cfg.view3d && texHD;
     int camera = cfg.view3dCamera;
     view25d::Params viewParams = view3dParams(cfg, camera);
-    bool modernFx = cfg.lighting || cfg.livingCamera || cfg.reverb || cfg.particles || cfg.screenShake;   // F3 toggles all of them
+    bool modernFx = cfg.effects && (cfg.lighting || cfg.livingCamera || cfg.reverb || cfg.particles || cfg.screenShake);   // F3 toggles all of them
     LivingCamera livingCam;
     fx::Settings fxSettings;
 
@@ -747,7 +764,7 @@ int main(int argc, char** argv) {
     };
 
     bool running = true, paused = false, fast = false;
-    int frame = 0;
+    int frame = 0, loops = 0;   // emulated frames; displayed frames (they differ while paused)
 
     // ---- smooth screen transitions, rewind, pause menu
     ScreenTransition trans;
@@ -827,6 +844,23 @@ int main(int argc, char** argv) {
         padButtonsJoy = 0;
         refreshDirections();
     };
+    // Settings changed in the menu or with the F keys go back into hero.ini,
+    // written when the menu closes and when the program ends.
+    bool settingsDirty = false;
+    auto syncConfig = [&]() {
+        cfg.view3d = view3d;
+        cfg.view3dCamera = camera;
+        cfg.filter = filters[filterIdx];
+        cfg.effects = modernFx;
+        cfg.rewind = rewindOn;
+        cfg.spriteLimit = msx.vdp.spriteLimit;
+        settingsDirty = true;
+    };
+    auto saveSettings = [&]() {
+        if (!settingsDirty) return;
+        writeConfig(cfgPath, cfg);
+        settingsDirty = false;
+    };
     auto openPauseMenu = [&]() {
         opts.view3d = view3d;
         opts.camera = camera;
@@ -838,6 +872,8 @@ int main(int argc, char** argv) {
         opts.rewind = rewindOn;
         opts.rumble = cfg.rumble;
         opts.widescreen = cfg.widescreen;
+        opts.transitions = cfg.transitions;
+        opts.spriteLimit = msx.vdp.spriteLimit;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -881,6 +917,9 @@ int main(int argc, char** argv) {
             if (rewindOn) rewinder.setCapacity(cfg.rewindSeconds * 60);
             else rewinder.setCapacity(1);
         }
+        cfg.transitions = opts.transitions;
+        msx.vdp.spriteLimit = opts.spriteLimit;
+        syncConfig();
     };
     auto menuInput = [&](PauseMenu::Key k) {
         PauseMenu::Result r = pmenu.input(k, opts);
@@ -903,6 +942,7 @@ int main(int argc, char** argv) {
         case PauseMenu::QUIT: running = false; break;
         default: break;
         }
+        if (!pmenu.open) saveSettings();
     };
     const double frameMs = 1000.0 / 59.922;
     Uint64 perfFreq = SDL_GetPerformanceFrequency();
@@ -956,7 +996,7 @@ int main(int argc, char** argv) {
                     }
                     bool alt = ev.key.keysym.mod & KMOD_ALT;
                     if (sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN)) {
-                        cfg.fullscreen = !cfg.fullscreen;
+                        cfg.fullscreen = !cfg.fullscreen; syncConfig();
                         SDL_SetWindowFullscreen(win, cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                         continue;
                     }
@@ -972,7 +1012,7 @@ int main(int argc, char** argv) {
                     if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); effectsReset(); notify("Reset"); continue; }
                     if (sc == SDL_SCANCODE_F5) {
                         if (!texHD) { notify("2.5D view not available"); continue; }
-                        view3d = !view3d;
+                        view3d = !view3d; syncConfig();
                         notify(view3d ? std::string("2.5D view on (camera: ") + view25d::CAMERAS[camera].name + ")"
                                       : "2.5D view off");
                         continue;
@@ -980,7 +1020,7 @@ int main(int argc, char** argv) {
                     if (sc == SDL_SCANCODE_F3) {
                         if (!modernFx && !cfg.lighting && !cfg.livingCamera && !cfg.reverb && !cfg.particles && !cfg.screenShake)
                             cfg.lighting = cfg.livingCamera = cfg.reverb = cfg.particles = cfg.screenShake = true;   // all were off in hero.ini
-                        modernFx = !modernFx;
+                        modernFx = !modernFx; syncConfig();
                         audioFx.enabled = modernFx && cfg.reverb;
                         livingCam.primed = false;
                         notify(modernFx ? "Modern effects on (lighting, particles, living camera, reverb)" : "Modern effects off");
@@ -988,16 +1028,16 @@ int main(int argc, char** argv) {
                     }
                     if (sc == SDL_SCANCODE_F4) {
                         camera = (camera + 1) % view25d::CAMERA_PRESETS;
-                        viewParams = view3dParams(cfg, camera);
+                        viewParams = view3dParams(cfg, camera); syncConfig();
                         notify(std::string("2.5D camera: ") + view25d::CAMERAS[camera].name);
                         continue;
                     }
                     if (sc == SDL_SCANCODE_F9) {
-                        msx.vdp.spriteLimit = !msx.vdp.spriteLimit;
+                        msx.vdp.spriteLimit = !msx.vdp.spriteLimit; syncConfig();
                         notify(msx.vdp.spriteLimit ? "Sprite limit ON (original flicker)" : "Sprite limit OFF (no flicker)");
                         continue;
                     }
-                    if (sc == SDL_SCANCODE_F10) { filterIdx = (filterIdx + 1) % FILTERS; if (filterIdx == FILTER_HD && !texHD) filterIdx = 0; notify(std::string("Filter: ") + filters[filterIdx]); continue; }
+                    if (sc == SDL_SCANCODE_F10) { filterIdx = (filterIdx + 1) % FILTERS; if (filterIdx == FILTER_HD && !texHD) filterIdx = 0; syncConfig(); notify(std::string("Filter: ") + filters[filterIdx]); continue; }
                     if (sc == SDL_SCANCODE_F12) {
                         char name[64];
                         std::snprintf(name, sizeof(name), "screenshot_%05d.bmp", frame);
@@ -1121,6 +1161,13 @@ int main(int argc, char** argv) {
             }
         }
 
+        // --input pause-menu keys run on displayed frames, since the game stops while the menu is open.
+        for (const ScriptEvent& e : events)
+            if (e.pauseAct >= 0 && e.start == loops) {
+                if (e.pauseAct == 6) { if (!pmenu.open) openPauseMenu(); }
+                else if (pmenu.open) menuInput(PauseMenu::Key(e.pauseAct));
+            }
+        loops++;
         bool emulated = false;
         bool rewindingNow = rewinding && rewindOn && !pmenu.open;
         if (rewindingNow) {
@@ -1363,7 +1410,7 @@ int main(int argc, char** argv) {
             SDL_SetRenderDrawColor(ren, 255, 208, 64, 255);
             SDL_RenderFillRect(ren, &fill);
         }
-        if (windowShotFrame >= 0 && frame >= windowShotFrame) {
+        if (windowShotFrame >= 0 && loops >= windowShotFrame) {
             // Debug: save exactly what the GPU drew this frame, then quit.
             std::vector<uint32_t> shot(size_t(ww) * wh);
             if (SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, shot.data(), ww * 4) == 0)
@@ -1440,6 +1487,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    saveSettings();
     if (pad) SDL_GameControllerClose(pad);
     if (audio) SDL_CloseAudioDevice(audio);
     SDL_DestroyTexture(tex);
