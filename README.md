@@ -71,6 +71,14 @@ The filter still applies in 2.5D: with `hd` (the default) the relief follows
 the smoothed outlines and uses the smoothed colours; any other filter gives
 blocky, pixel-exact relief.
 
+## Clean sound
+
+The sound chip is emulated at its own rate (about 112 kHz) and averaged down to
+44.1 kHz. In the default **clean** mode a 4th-order low-pass runs first, so the
+sharp square-wave edges no longer fold back into the audible range as a thin,
+metallic whine (about 9 times less energy above 16 kHz). Pick **original** in the
+pause menu (Audio → Sound) or with `sound = original` for the raw output.
+
 ## Colour looks
 
 The pause menu (Video → Colour) or `colour_grade` in `hero.ini` picks a look for
@@ -161,7 +169,7 @@ Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
 (0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), `particles`,
 `screen_shake`, `rumble`, `effects` (the F3 switch), `colour_grade` (original, vivid,
-warm, film), `vignette`, `background`, and gamepad button →
+warm, film), `vignette`, `background`, `sound` (clean or original), and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -186,7 +194,7 @@ No ROM is included in this repository; supply your own.
 
 - `src/z80.*` – Z80 CPU
 - `src/vdp.*` – TMS9918A video chip (all four modes, sprites, collision)
-- `src/psg.*` – AY-3-8910 sound chip
+- `src/psg.*` – AY-3-8910 sound chip (with an optional band-limiting low-pass)
 - `src/msx.*` – machine: slots, RAM, keyboard PPI, replacement BIOS, save states
 - `src/main.cpp` – SDL2 front-end: window, filters, audio, input, config
 - `src/upscale.cpp` – edge-smoothing 4x upscaler used by the `hd` filter

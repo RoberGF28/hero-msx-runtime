@@ -35,11 +35,16 @@ public:
     std::vector<float> samples;          // produced audio (mono, -1..1); consumer clears it
     std::function<uint8_t(uint8_t)> readPortA;   // arg = reg 15 value; returns joystick bits
     float volume = 0.6f;
+    // Clean mode: a 4th-order low-pass at the chip's own rate before the output is
+    // averaged down, so square-wave edges no longer fold back as aliasing whine.
+    bool clean = true;
     PSGState s;
 
 private:
     int rate;
     double dcLast = 0, dcOut = 0;
+    struct Biquad { double b0, b1, b2, a1, a2, z1 = 0, z2 = 0; double run(double x); };
+    Biquad lp[2];
     void tick();
     float output();
 };

@@ -20,6 +20,7 @@ struct PauseOptions {
     int gradeCount = 0;
     bool vignette = true;
     bool background = true;
+    bool cleanSound = true;
     bool transitions = true;
     int reverb = 22;      // 0..100
     int volume = 70;      // 0..100

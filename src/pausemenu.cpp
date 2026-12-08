@@ -11,7 +11,7 @@ namespace {
 enum Item {
     I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_RESET, I_QUIT,
     I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_GRADE, I_EFFECTS, I_VIGNETTE, I_BACKGROUND, I_TRANSITIONS, I_SPRITES,
-    I_VOLUME, I_REVERB, I_RUMBLE,
+    I_SOUND, I_VOLUME, I_REVERB, I_RUMBLE,
     I_REWIND,
     I_BACK,
 };
@@ -44,6 +44,7 @@ const Row VIDEO_ROWS[] = {
     {I_BACK, "BACK", ""},
 };
 const Row AUDIO_ROWS[] = {
+    {I_SOUND, "SOUND", "CLEAN: NO ALIASING WHINE"},
     {I_VOLUME, "VOLUME", ""},
     {I_REVERB, "REVERB", "CAVE ECHO (WITH EFFECTS ON)"},
     {I_RUMBLE, "RUMBLE", "GAMEPAD RUMBLE"},
@@ -91,6 +92,7 @@ std::string valueText(Item it, const PauseOptions& o) {
     case I_VOLUME: std::snprintf(buf, sizeof(buf), "%d%%", o.volume); return buf;
     case I_REVERB: std::snprintf(buf, sizeof(buf), "%d%%", o.reverb); return buf;
     case I_RUMBLE: return onOff(o.rumble);
+    case I_SOUND: return o.cleanSound ? "CLEAN" : "ORIGINAL";
     case I_REWIND: return onOff(o.rewind);
     default: return "";
     }
@@ -138,6 +140,7 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_VOLUME: o.volume = std::clamp(o.volume + step * 5, 0, 100); return CHANGED;
     case I_REVERB: o.reverb = std::clamp(o.reverb + step * 5, 0, 100); return CHANGED;
     case I_RUMBLE: o.rumble = !o.rumble; return CHANGED;
+    case I_SOUND: o.cleanSound = !o.cleanSound; return CHANGED;
     case I_REWIND: o.rewind = !o.rewind; return CHANGED;
     }
     return NONE;

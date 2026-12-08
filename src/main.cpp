@@ -117,6 +117,7 @@ struct Config {
     std::string colourGrade = "original"; // original | vivid | warm | film
     bool vignette = true;               // darker corners (modern effects)
     bool background = true;             // distant rock layer behind the cave (modern effects)
+    bool cleanSound = true;             // band-limited sound (no aliasing whine); false = raw chip output
 };
 
 static std::string trim(const std::string& s) {
@@ -170,6 +171,7 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "colour_grade" || k == "color_grade") c.colourGrade = grade::NAMES[grade::fromName(v)];
         else if (k == "vignette") c.vignette = b;
         else if (k == "background") c.background = b;
+        else if (k == "sound") c.cleanSound = v != "original";
     }
 }
 
@@ -229,7 +231,9 @@ static void writeConfig(const std::string& path, const Config& c) {
          "# Darker corners around the play area (part of the modern effects)\n"
          "vignette = " << (c.vignette ? 1 : 0) << "\n"
          "# A distant rock layer behind the open cave, moving with parallax (modern effects)\n"
-         "background = " << (c.background ? 1 : 0) << "\n";
+         "background = " << (c.background ? 1 : 0) << "\n"
+         "# clean = band-limited sound without aliasing whine; original = the chip's raw output\n"
+         "sound = " << (c.cleanSound ? "clean" : "original") << "\n";
 }
 
 // The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
@@ -466,6 +470,7 @@ int main(int argc, char** argv) {
     msx.vdp.spriteLimit = cfg.spriteLimit;
     grade::palette(grade::fromName(cfg.colourGrade), VDP::BASE_PALETTE, msx.vdp.palette);
     msx.psg.volume = cfg.volume / 100.0f;
+    msx.psg.clean = cfg.cleanSound;
     std::string err;
     if (romPath.empty() || !msx.loadROM(romPath, err)) {
         std::string msg = romPath.empty()
@@ -997,6 +1002,7 @@ int main(int argc, char** argv) {
         opts.grade = grade::fromName(cfg.colourGrade);
         opts.vignette = cfg.vignette;
         opts.background = cfg.background;
+        opts.cleanSound = cfg.cleanSound;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -1043,6 +1049,7 @@ int main(int argc, char** argv) {
         cfg.transitions = opts.transitions;
         cfg.vignette = opts.vignette;
         cfg.background = opts.background;
+        msx.psg.clean = cfg.cleanSound = opts.cleanSound;
         if (cfg.colourGrade != grade::NAMES[opts.grade]) {
             cfg.colourGrade = grade::NAMES[opts.grade];
             grade::palette(opts.grade, VDP::BASE_PALETTE, msx.vdp.palette);

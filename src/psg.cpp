@@ -1,5 +1,6 @@
 #include "psg.h"
 #include <cstring>
+#include <cmath>
 
 static const float VOL[16] = {
     0.0f, 0.0137f, 0.0205f, 0.0291f, 0.0423f, 0.0618f, 0.0847f, 0.1369f,
@@ -9,7 +10,27 @@ static const float VOL[16] = {
 // PSG tick = 16 PSG clocks = 32 Z80 clocks
 static const double TICK_RATE = 3579545.0 / 32.0;
 
-PSG::PSG(int sampleRate) : rate(sampleRate) { reset(); }
+double PSG::Biquad::run(double x) {
+    double y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return y;
+}
+
+PSG::PSG(int sampleRate) : rate(sampleRate) {
+    // Butterworth low-pass, 4th order (two sections), at about 15 kHz on the tick-rate signal.
+    const double fc = 15000.0, Q[2] = {0.54119610, 1.30656296};
+    const double w = 2.0 * 3.14159265358979 * fc / TICK_RATE, cw = std::cos(w), sw = std::sin(w);
+    for (int i = 0; i < 2; i++) {
+        double alpha = sw / (2.0 * Q[i]), a0 = 1.0 + alpha;
+        lp[i].b0 = (1.0 - cw) / 2.0 / a0;
+        lp[i].b1 = (1.0 - cw) / a0;
+        lp[i].b2 = (1.0 - cw) / 2.0 / a0;
+        lp[i].a1 = -2.0 * cw / a0;
+        lp[i].a2 = (1.0 - alpha) / a0;
+    }
+    reset();
+}
 
 void PSG::reset() {
     std::memset(&s, 0, sizeof(s));
@@ -17,6 +38,7 @@ void PSG::reset() {
     s.reg[7] = 0xFF;
     s.reg[14] = 0xFF;
     samples.clear();
+    for (Biquad& b : lp) b.z1 = b.z2 = 0;
 }
 
 void PSG::writeData(uint8_t v) {
@@ -93,7 +115,9 @@ void PSG::run(int cpuCycles) {
     while (s.cpuRemainder >= 32) {
         s.cpuRemainder -= 32;
         tick();
-        s.acc += output();
+        double o = output();
+        if (clean) o = lp[1].run(lp[0].run(o));
+        s.acc += o;
         s.accN++;
         s.samplePhase += rate;
         if (s.samplePhase >= TICK_RATE) {

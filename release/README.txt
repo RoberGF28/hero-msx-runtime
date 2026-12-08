@@ -29,6 +29,7 @@ Widescreen: the window is 16:9 and the cave fills its width, with the status bar
             for a glow at the sides or the classic shape.
 
 Colour:     the pause menu (Video) picks a colour look: original, vivid, warm or film.
+Sound:      clean (band-limited, no aliasing whine) by default; Audio page or sound = original.
 
 Settings are stored in hero.ini (created on first run); the pause menu
 saves its changes there.
