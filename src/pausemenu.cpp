@@ -10,7 +10,7 @@ namespace {
 
 enum Item {
     I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_RESET, I_QUIT,
-    I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_GRADE, I_EFFECTS, I_VIGNETTE, I_TRANSITIONS, I_SPRITES,
+    I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_GRADE, I_EFFECTS, I_VIGNETTE, I_BACKGROUND, I_TRANSITIONS, I_SPRITES,
     I_VOLUME, I_REVERB, I_RUMBLE,
     I_REWIND,
     I_BACK,
@@ -38,6 +38,7 @@ const Row VIDEO_ROWS[] = {
     {I_GRADE, "COLOUR", "COLOUR LOOK OF THE WHOLE PICTURE"},
     {I_EFFECTS, "EFFECTS", "LIGHT, PARTICLES, SHAKE, REVERB (F3)"},
     {I_VIGNETTE, "VIGNETTE", "DARKER CORNERS (WITH EFFECTS ON)"},
+    {I_BACKGROUND, "BACKGROUND", "FAR ROCK BEHIND THE CAVE (EFFECTS ON)"},
     {I_TRANSITIONS, "TRANSITIONS", "SLIDE BETWEEN SCREENS"},
     {I_SPRITES, "SPRITE LIMIT", "ORIGINAL FLICKER (F9)"},
     {I_BACK, "BACK", ""},
@@ -84,6 +85,7 @@ std::string valueText(Item it, const PauseOptions& o) {
     case I_EFFECTS: return onOff(o.effects);
     case I_GRADE: return upper(o.gradeNames ? o.gradeNames[o.grade] : "");
     case I_VIGNETTE: return onOff(o.vignette);
+    case I_BACKGROUND: return onOff(o.background);
     case I_TRANSITIONS: return onOff(o.transitions);
     case I_SPRITES: return onOff(o.spriteLimit);
     case I_VOLUME: std::snprintf(buf, sizeof(buf), "%d%%", o.volume); return buf;
@@ -130,6 +132,7 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_EFFECTS: o.effects = !o.effects; return CHANGED;
     case I_GRADE: o.grade = wrap(o.grade + step, o.gradeCount); return CHANGED;
     case I_VIGNETTE: o.vignette = !o.vignette; return CHANGED;
+    case I_BACKGROUND: o.background = !o.background; return CHANGED;
     case I_TRANSITIONS: o.transitions = !o.transitions; return CHANGED;
     case I_SPRITES: o.spriteLimit = !o.spriteLimit; return CHANGED;
     case I_VOLUME: o.volume = std::clamp(o.volume + step * 5, 0, 100); return CHANGED;

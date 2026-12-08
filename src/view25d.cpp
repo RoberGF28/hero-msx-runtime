@@ -186,10 +186,14 @@ void render(const uint32_t* fb, const uint8_t* layer, const uint8_t* colorIndex,
                     if (ci >= 0) {
                         const Cell& c = cells[ci];
                         if (z <= c.top && z >= c.bot) {
-                            if (prev < 0 || prev == ci) {
+                            if (prev < 0 || prev == ci || c.top == 0) {   // flat ground has no side faces
                                 uint32_t col = c.color;
                                 if (smooth && !(c.top == 0 && c.color == p.backWall)) col = smoothColor[hi];
                                 res = c.lit == 1.0f ? col : shade(col, c.lit);
+                                if (p.clearBack && c.top == 0 && c.color == p.backWall) {
+                                    uint32_t a = uint32_t(std::clamp((1.0f - c.lit) * 1.6f, 0.0f, 1.0f) * 255.0f);
+                                    res = (res & 0x00FFFFFFu) | (a << 24);
+                                }
                             } else {
                                 int px = prev % w, py = prev / w;
                                 float f;

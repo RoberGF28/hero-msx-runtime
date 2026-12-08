@@ -23,6 +23,9 @@ struct Params {
     float kx = 0.15f, ky = 0.30f;
 
     uint32_t backWall = 0xFF1E1E2A;   // tint for empty (black) cave background
+    // With a background layer behind the picture: empty cave background comes out
+    // see-through, its alpha only carrying the shade (ambient occlusion, shadows).
+    bool clearBack = false;
     bool shadows = true;
 };
 

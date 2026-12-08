@@ -96,6 +96,9 @@ highlights). It works with every filter and the 2.5D view.
   dying gives a short burst, and red rock now and then lets an ember drift up.
 - **Screen shake**: explosions, kills and deaths give the picture a short jolt.
 - **Vignette**: the corners of the play area darken softly, to draw the eye in.
+- **Background depth layer**: a distant rock face, generated from noise, shows
+  through the open cave. It drifts slower than the play area as the hero moves and
+  shifts a third of a screen at every screen change (parallax).
 
 F3 switches all of these on or off together; each also has its own setting.
 
@@ -158,7 +161,7 @@ Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
 (0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), `particles`,
 `screen_shake`, `rumble`, `effects` (the F3 switch), `colour_grade` (original, vivid,
-warm, film), `vignette`, and gamepad button →
+warm, film), `vignette`, `background`, and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -199,3 +202,4 @@ No ROM is included in this repository; supply your own.
 - `src/ambient.cpp` – the blurred glow that fills the sides in widescreen
 - `src/layout.cpp` – the widescreen fill layout (enlarged play area, status bar strip)
 - `src/grade.cpp` – colour looks for the 16-colour palette and the vignette mask
+- `src/background.cpp` – the generated far rock layer and its parallax

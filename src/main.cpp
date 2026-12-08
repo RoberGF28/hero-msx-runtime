@@ -24,6 +24,7 @@
 #include "ambient.h"
 #include "layout.h"
 #include "grade.h"
+#include "background.h"
 #include "rewind.h"
 #include "pausemenu.h"
 #include "ui.h"
@@ -115,6 +116,7 @@ struct Config {
     bool rumble = true;                 // gamepad rumble on explosions, kills and deaths
     std::string colourGrade = "original"; // original | vivid | warm | film
     bool vignette = true;               // darker corners (modern effects)
+    bool background = true;             // distant rock layer behind the cave (modern effects)
 };
 
 static std::string trim(const std::string& s) {
@@ -167,6 +169,7 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "rumble") c.rumble = b;
         else if (k == "colour_grade" || k == "color_grade") c.colourGrade = grade::NAMES[grade::fromName(v)];
         else if (k == "vignette") c.vignette = b;
+        else if (k == "background") c.background = b;
     }
 }
 
@@ -224,7 +227,9 @@ static void writeConfig(const std::string& path, const Config& c) {
          "# Colour look: original | vivid | warm | film\n"
          "colour_grade = " << c.colourGrade << "\n"
          "# Darker corners around the play area (part of the modern effects)\n"
-         "vignette = " << (c.vignette ? 1 : 0) << "\n";
+         "vignette = " << (c.vignette ? 1 : 0) << "\n"
+         "# A distant rock layer behind the open cave, moving with parallax (modern effects)\n"
+         "background = " << (c.background ? 1 : 0) << "\n";
 }
 
 // The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
@@ -748,6 +753,14 @@ int main(int argc, char** argv) {
     // Vignette: darker corners, multiplied over the play area.
     const int VIG = 64;
     SDL_Texture* texVig = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, VIG, VIG);
+    // Background depth layer: a generated rock tile, repeated behind the open cave.
+    SDL_Texture* texBg = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, background::SIZE, background::SIZE);
+    if (texBg) {
+        std::vector<uint32_t> t;
+        background::generate(t);
+        SDL_UpdateTexture(texBg, nullptr, t.data(), background::SIZE * 4);
+        SDL_SetTextureScaleMode(texBg, SDL_ScaleModeLinear);
+    }
     if (texVig) {
         std::vector<uint32_t> v;
         grade::vignette(VIG, 0.42f, v);
@@ -825,6 +838,8 @@ int main(int argc, char** argv) {
     LivingCamera livingCam;
     fx::Settings fxSettings;
     BlastLight blast;                    // dynamite blast glow on the walls
+    background::Parallax bgPar;          // where the far rock layer sits
+    fx::Hero lastHero;                   // last place the hero was seen (for screen changes)
     std::vector<fx::Light> frameLights;
 
     // ---- particles, screen shake, rumble (driven by events the watcher spots)
@@ -863,6 +878,7 @@ int main(int argc, char** argv) {
         parts.clear();
         shake = 0;
         blast = BlastLight();
+        bgPar.primed = false;
     };
 
     bool running = true, paused = false, fast = false;
@@ -980,6 +996,7 @@ int main(int argc, char** argv) {
         opts.spriteLimit = msx.vdp.spriteLimit;
         opts.grade = grade::fromName(cfg.colourGrade);
         opts.vignette = cfg.vignette;
+        opts.background = cfg.background;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -1025,6 +1042,7 @@ int main(int argc, char** argv) {
         }
         cfg.transitions = opts.transitions;
         cfg.vignette = opts.vignette;
+        cfg.background = opts.background;
         if (cfg.colourGrade != grade::NAMES[opts.grade]) {
             cfg.colourGrade = grade::NAMES[opts.grade];
             grade::palette(opts.grade, VDP::BASE_PALETTE, msx.vdp.palette);
@@ -1299,17 +1317,26 @@ int main(int argc, char** argv) {
                 msx.runFrame();
                 if (rewindOn) rewinder.push(msx);
                 // Particles, shake and rumble follow the game frame by frame.
-                watcher.observe(msx, findHero(msx));
+                fx::Hero stepHero = findHero(msx);
+                watcher.observe(msx, stepHero);
                 bool particlesOn = modernFx && cfg.particles;
                 for (const events::Event& e : watcher.events) {
                     if (particlesOn) parts.spawn(e);
                     react(e);
                     blast.trigger(e);
+                    if (e.type == events::Event::SCREEN_CHANGE && lastHero.visible) {
+                        // Which edge the hero left by decides where the far layer moves.
+                        int dx = lastHero.x < 40 ? -1 : lastHero.x > 232 ? 1 : 0;
+                        int dy = dx ? 0 : lastHero.y < 50 ? -1 : 1;
+                        bgPar.screenChange(dx, dy);
+                    }
                 }
                 if (particlesOn) parts.step(msx.vdp.layer, msx.vdp.colorIndex);
                 else parts.clear();
                 shake = shake > 0.05f ? shake * 0.85f : 0.0f;
                 blast.step();
+                if (stepHero.visible) lastHero = stepHero;
+                bgPar.update(stepHero.visible, stepHero.x, stepHero.y);
                 frame++;
                 perfEmuFrames++;
                 if (audio && !fast && !msx.psg.samples.empty()) {
@@ -1336,6 +1363,14 @@ int main(int argc, char** argv) {
         bool overlay = menu.visible || pmenu.open;   // menus are drawn flat, without effects
         bool relief = view3d && texHD && !overlay;
         bool hd = relief || filterIdx == FILTER_HD;
+        // Background layer: the open cave is left see-through so the far rock shows behind it.
+        const bool bgOn = texBg && modernFx && cfg.background && !overlay;
+        viewParams.clearBack = bgOn;
+        auto isOpenCave = [&](int i) {
+            int x = i % VDP::FB_W, y = i / VDP::FB_W;
+            return x >= layout::PLAY.x && x < layout::PLAY.x + layout::PLAY.w && y >= layout::PLAY.y &&
+                   y < layout::PLAY.y + layout::PLAY.h && msx.vdp.layer[i] == VDP::LAYER_BACKDROP && msx.vdp.colorIndex[i] <= 1;
+        };
         if (relief) {
             viewParams.kx = view25d::CAMERAS[camera].kx;
             viewParams.ky = view25d::CAMERAS[camera].ky;
@@ -1353,7 +1388,16 @@ int main(int argc, char** argv) {
                 view25d::render(msx.vdp.fb, msx.vdp.layer, msx.vdp.colorIndex, VDP::FB_W, VDP::FB_H, hdBuf.data(), viewParams);
             }
         } else if (hd) {
-            upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());
+            if (bgOn) {
+                upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data(), ownerBuf.data());
+                for (size_t i = 0; i < hdBuf.size(); i++)
+                    if (isOpenCave(ownerBuf[i])) hdBuf[i] &= 0x00FFFFFFu;
+            } else {
+                upscale::scale(disp, VDP::FB_W, VDP::FB_H, hdBuf.data());
+            }
+        } else if (bgOn) {
+            for (int i = 0; i < VDP::FB_W * VDP::FB_H; i++)
+                if (isOpenCave(i)) disp[i] &= 0x00FFFFFFu;
         }
         bool lit = hd && lightingOk && modernFx && cfg.lighting && !overlay;
         if (lit) {
@@ -1443,6 +1487,26 @@ int main(int argc, char** argv) {
                 SDL_RenderFillRect(ren, &below);
             }
         }
+        if (bgOn) {
+            // The far rock: tiles of the generated texture, offset by the parallax, clipped to the play area.
+            // In 2.5D it sits behind the cave floor, so the camera tilt moves it a little too.
+            SDL_Rect pa{int(ox + layout::PLAY.x * sx), int(oy + layout::PLAY.y * sy), int(layout::PLAY.w * sx + 0.5), int(layout::PLAY.h * sy + 0.5)};
+            const float depth = 10.0f;
+            float offX = bgPar.x - (relief ? depth * viewParams.kx : 0.0f), offY = bgPar.y - (relief ? depth * viewParams.ky : 0.0f);
+            const float S = float(background::SIZE);
+            float mx = std::fmod(offX, S), my = std::fmod(offY, S);
+            if (mx < 0) mx += S;
+            if (my < 0) my += S;
+            SDL_RenderSetClipRect(ren, &pa);
+            for (int j = 0; j < 2; j++)
+                for (int i = 0; i < 2; i++) {
+                    SDL_FRect d{float(ox + (layout::PLAY.x + i * S - mx) * sx), float(oy + (layout::PLAY.y + j * S - my) * sy),
+                                float(S * sx), float(S * sy)};
+                    SDL_RenderCopyF(ren, texBg, nullptr, &d);
+                }
+            SDL_RenderSetClipRect(ren, nullptr);
+        }
+        SDL_SetTextureBlendMode(hd ? texHD : tex, bgOn ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
         const int f = hd ? upscale::FACTOR : 1;   // texture pixels per framebuffer pixel
         if (fill) {
             SDL_Rect src{layout::PLAY.x * f, layout::PLAY.y * f, layout::PLAY.w * f, layout::PLAY.h * f};
@@ -1621,6 +1685,7 @@ int main(int argc, char** argv) {
     if (texBadge) SDL_DestroyTexture(texBadge);
     if (texSoft) SDL_DestroyTexture(texSoft);
     if (texVig) SDL_DestroyTexture(texVig);
+    if (texBg) SDL_DestroyTexture(texBg);
     if (texAmb) SDL_DestroyTexture(texAmb);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
