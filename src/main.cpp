@@ -118,6 +118,7 @@ struct Config {
     bool vignette = true;               // darker corners (modern effects)
     bool background = true;             // distant rock layer behind the cave (modern effects)
     bool cleanSound = true;             // band-limited sound (no aliasing whine); false = raw chip output
+    bool runAhead = false;              // show one frame ahead to cut input lag
 };
 
 static std::string trim(const std::string& s) {
@@ -172,6 +173,7 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "vignette") c.vignette = b;
         else if (k == "background") c.background = b;
         else if (k == "sound") c.cleanSound = v != "original";
+        else if (k == "run_ahead") c.runAhead = b;
     }
 }
 
@@ -233,7 +235,9 @@ static void writeConfig(const std::string& path, const Config& c) {
          "# A distant rock layer behind the open cave, moving with parallax (modern effects)\n"
          "background = " << (c.background ? 1 : 0) << "\n"
          "# clean = band-limited sound without aliasing whine; original = the chip's raw output\n"
-         "sound = " << (c.cleanSound ? "clean" : "original") << "\n";
+         "sound = " << (c.cleanSound ? "clean" : "original") << "\n"
+         "# Run-ahead: show the next frame early so the controls answer a frame sooner (costs CPU)\n"
+         "run_ahead = " << (c.runAhead ? 1 : 0) << "\n";
 }
 
 // The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
@@ -843,6 +847,10 @@ int main(int argc, char** argv) {
     LivingCamera livingCam;
     fx::Settings fxSettings;
     BlastLight blast;                    // dynamite blast glow on the walls
+    bool runAhead = cfg.runAhead;
+    std::vector<uint8_t> aheadState;     // run-ahead snapshot
+    fx::Hero aheadHero;                  // where the hero is in the frame on show
+    bool aheadShown = false;             // the picture is a run-ahead frame
     background::Parallax bgPar;          // where the far rock layer sits
     fx::Hero lastHero;                   // last place the hero was seen (for screen changes)
     std::vector<fx::Light> frameLights;
@@ -884,6 +892,7 @@ int main(int argc, char** argv) {
         shake = 0;
         blast = BlastLight();
         bgPar.primed = false;
+        aheadShown = false;
     };
 
     bool running = true, paused = false, fast = false;
@@ -1003,6 +1012,7 @@ int main(int argc, char** argv) {
         opts.vignette = cfg.vignette;
         opts.background = cfg.background;
         opts.cleanSound = cfg.cleanSound;
+        opts.runAhead = runAhead;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -1050,6 +1060,7 @@ int main(int argc, char** argv) {
         cfg.vignette = opts.vignette;
         cfg.background = opts.background;
         msx.psg.clean = cfg.cleanSound = opts.cleanSound;
+        cfg.runAhead = runAhead = opts.runAhead;
         if (cfg.colourGrade != grade::NAMES[opts.grade]) {
             cfg.colourGrade = grade::NAMES[opts.grade];
             grade::palette(opts.grade, VDP::BASE_PALETTE, msx.vdp.palette);
@@ -1353,12 +1364,24 @@ int main(int argc, char** argv) {
                 }
                 msx.psg.samples.clear();
             }
+            aheadShown = false;
+            if (runAhead && !fast) {
+                // Run-ahead: show the frame after this one (so input shows up a frame sooner),
+                // then put the machine back. Sound, events and rewind all come from the real frame.
+                msx.psg.holdFilters();
+                msx.saveState(aheadState);
+                msx.runFrame();
+                aheadHero = findHero(msx);
+                msx.loadState(aheadState.data(), aheadState.size());   // the picture stays the ahead one
+                msx.psg.restoreFilters();
+                aheadShown = true;
+            }
             emulated = true;
         }
 
         // ---- present
         Uint64 tRender = SDL_GetPerformanceCounter();
-        fx::Hero hero = findHero(msx);
+        fx::Hero hero = aheadShown ? aheadHero : findHero(msx);
         trans.enabled = cfg.transitions && !fast;
         if (emulated) trans.observe(msx.vdp.fb, hero);
         if (pmenu.open) {

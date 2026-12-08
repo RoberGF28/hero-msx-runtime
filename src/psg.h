@@ -38,13 +38,17 @@ public:
     // Clean mode: a 4th-order low-pass at the chip's own rate before the output is
     // averaged down, so square-wave edges no longer fold back as aliasing whine.
     bool clean = true;
+    // Run-ahead runs a hidden extra frame and rewinds: keep the filters' memory out of it.
+    void holdFilters() { heldDcLast = dcLast; heldDcOut = dcOut; heldLp[0] = lp[0]; heldLp[1] = lp[1]; }
+    void restoreFilters() { dcLast = heldDcLast; dcOut = heldDcOut; lp[0] = heldLp[0]; lp[1] = heldLp[1]; }
     PSGState s;
 
 private:
     int rate;
     double dcLast = 0, dcOut = 0;
     struct Biquad { double b0, b1, b2, a1, a2, z1 = 0, z2 = 0; double run(double x); };
-    Biquad lp[2];
+    Biquad lp[2], heldLp[2];
+    double heldDcLast = 0, heldDcOut = 0;
     void tick();
     float output();
 };

@@ -146,16 +146,25 @@ The runtime keeps the last 10 seconds of play (`rewind_seconds`, 1-60) and
 steps back through them at double speed while the key is held. Release it to
 carry on from that moment. Turn it off with `rewind = 0` or in the pause menu.
 
+## Run-ahead
+
+With run-ahead on (pause menu → Gameplay, or `run_ahead = 1`), each frame the game
+runs once for real (sound, effects and rewind come from it) and once more, silently,
+from a snapshot, and you see that second frame. The controls answer one frame
+sooner; the game itself plays exactly the same. It costs a second emulated frame
+per frame, so it is off by default.
+
 ## Pause menu (Esc, F1, Pause, or Start / Guide on a gamepad)
 
 Arrows or the d-pad move, Enter / A changes or confirms, Esc / B goes back. The menu has:
 
 - **Four save slots**, each shown with a thumbnail of the moment it was saved.
   F6 / F7 save and load whichever slot is selected here.
-- **Video**: 2.5D view, camera, filter, widescreen, fullscreen, effects, transitions,
+- **Video**: 2.5D view, camera, filter, widescreen, fullscreen, colour, effects,
+  vignette, background, transitions,
   sprite limit.
-- **Audio**: volume, reverb, rumble.
-- **Gameplay**: rewind.
+- **Audio**: sound (clean / original), volume, reverb, rumble.
+- **Gameplay**: rewind, run-ahead.
 - **Reset game** and **Quit**.
 
 Changes apply right away and are saved to `hero.ini` when the menu closes (the F-key
@@ -169,7 +178,7 @@ Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
 (0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), `particles`,
 `screen_shake`, `rumble`, `effects` (the F3 switch), `colour_grade` (original, vivid,
-warm, film), `vignette`, `background`, `sound` (clean or original), and gamepad button →
+warm, film), `vignette`, `background`, `sound` (clean or original), `run_ahead`, and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building

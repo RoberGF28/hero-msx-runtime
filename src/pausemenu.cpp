@@ -12,7 +12,7 @@ enum Item {
     I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_RESET, I_QUIT,
     I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_GRADE, I_EFFECTS, I_VIGNETTE, I_BACKGROUND, I_TRANSITIONS, I_SPRITES,
     I_SOUND, I_VOLUME, I_REVERB, I_RUMBLE,
-    I_REWIND,
+    I_REWIND, I_RUNAHEAD,
     I_BACK,
 };
 
@@ -52,6 +52,7 @@ const Row AUDIO_ROWS[] = {
 };
 const Row GAMEPLAY_ROWS[] = {
     {I_REWIND, "REWIND", "HOLD BACKSPACE OR LEFT SHOULDER"},
+    {I_RUNAHEAD, "RUN-AHEAD", "CONTROLS ANSWER A FRAME SOONER"},
     {I_BACK, "BACK", ""},
 };
 
@@ -94,6 +95,7 @@ std::string valueText(Item it, const PauseOptions& o) {
     case I_RUMBLE: return onOff(o.rumble);
     case I_SOUND: return o.cleanSound ? "CLEAN" : "ORIGINAL";
     case I_REWIND: return onOff(o.rewind);
+    case I_RUNAHEAD: return onOff(o.runAhead);
     default: return "";
     }
 }
@@ -142,6 +144,7 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_RUMBLE: o.rumble = !o.rumble; return CHANGED;
     case I_SOUND: o.cleanSound = !o.cleanSound; return CHANGED;
     case I_REWIND: o.rewind = !o.rewind; return CHANGED;
+    case I_RUNAHEAD: o.runAhead = !o.runAhead; return CHANGED;
     }
     return NONE;
 }
