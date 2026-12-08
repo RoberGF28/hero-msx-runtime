@@ -71,6 +71,13 @@ The filter still applies in 2.5D: with `hd` (the default) the relief follows
 the smoothed outlines and uses the smoothed colours; any other filter gives
 blocky, pixel-exact relief.
 
+## Colour looks
+
+The pause menu (Video → Colour) or `colour_grade` in `hero.ini` picks a look for
+the 16 colours: **original** (the chip's own palette), **vivid** (richer colour and
+contrast), **warm** (a lamp-lit cave) or **film** (softer colour, cool shadows, warm
+highlights). It works with every filter and the 2.5D view.
+
 ## Modern effects (F3, on by default)
 
 - **Lighting**: red rock gives off a warm glow onto the cave around it, the
@@ -88,6 +95,7 @@ blocky, pixel-exact relief.
   Enemies shot with the laser break apart, the laser sparks where it meets rock,
   dying gives a short burst, and red rock now and then lets an ember drift up.
 - **Screen shake**: explosions, kills and deaths give the picture a short jolt.
+- **Vignette**: the corners of the play area darken softly, to draw the eye in.
 
 F3 switches all of these on or off together; each also has its own setting.
 
@@ -149,7 +157,8 @@ Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `view_3d_camera` (0-4), `view_3d_depth` (wall height in pixels, 1-16),
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
 (0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), `particles`,
-`screen_shake`, `rumble`, and gamepad button →
+`screen_shake`, `rumble`, `effects` (the F3 switch), `colour_grade` (original, vivid,
+warm, film), `vignette`, and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -189,3 +198,4 @@ No ROM is included in this repository; supply your own.
 - `src/particles.cpp` – sparks, smoke, rubble and embers
 - `src/ambient.cpp` – the blurred glow that fills the sides in widescreen
 - `src/layout.cpp` – the widescreen fill layout (enlarged play area, status bar strip)
+- `src/grade.cpp` – colour looks for the 16-colour palette and the vignette mask

@@ -49,6 +49,9 @@ public:
     uint8_t layer[FB_W * FB_H];
     uint8_t colorIndex[FB_W * FB_H];   // palette index 1..15 (backdrop colour where transparent)
     bool spriteLimit = true;    // emulate the 4-sprites-per-line limit
+    // The 16 colours as drawn (ARGB); the front-end may grade them. BASE_PALETTE is the chip's own.
+    static const uint32_t BASE_PALETTE[16];
+    uint32_t palette[16];
     VDPState s;
 
 private:

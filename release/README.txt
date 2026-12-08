@@ -28,6 +28,8 @@ Widescreen: the window is 16:9 and the cave fills its width, with the status bar
             as a strip below. Pause menu or widescreen = glow / off in hero.ini
             for a glow at the sides or the classic shape.
 
+Colour:     the pause menu (Video) picks a colour look: original, vivid, warm or film.
+
 Settings are stored in hero.ini (created on first run); the pause menu
 saves its changes there.
 

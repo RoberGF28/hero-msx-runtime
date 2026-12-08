@@ -2,14 +2,17 @@
 #include <cstring>
 
 // TMS9918A palette (ARGB)
-static const uint32_t PALETTE[16] = {
+const uint32_t VDP::BASE_PALETTE[16] = {
     0xFF000000, 0xFF000000, 0xFF21C842, 0xFF5EDC78, 0xFF5455ED, 0xFF7D76FC, 0xFFD4524D, 0xFF42EBF5,
     0xFFFC5554, 0xFFFF7978, 0xFFD4C154, 0xFFE6CE80, 0xFF21B03B, 0xFFC95BBA, 0xFFCCCCCC, 0xFFFFFFFF,
 };
 
 static const uint8_t REG_MASK[8] = {0x03, 0xFF, 0x0F, 0xFF, 0x07, 0x7F, 0x07, 0xFF};
 
-VDP::VDP() { reset(); }
+VDP::VDP() {
+    std::memcpy(palette, BASE_PALETTE, sizeof(palette));
+    reset();
+}
 
 void VDP::reset() {
     std::memset(&s, 0, sizeof(s));
@@ -180,7 +183,7 @@ void VDP::renderLine(int y) {
         if (!m1) renderSprites(y, line, src, false);
     }
 
-    uint32_t bdc = PALETTE[bd];
+    uint32_t bdc = palette[bd];
     int row = (y + BORDER_Y) * FB_W;
     uint32_t* out = fb + row;
     uint8_t* lay = layer + row;
@@ -192,7 +195,7 @@ void VDP::renderLine(int y) {
     }
     for (int x = 0; x < W; x++) {
         uint8_t c = line[x];
-        out[BORDER_X + x] = c ? PALETTE[c] : bdc;
+        out[BORDER_X + x] = c ? palette[c] : bdc;
         lay[BORDER_X + x] = c ? src[x] : uint8_t(LAYER_BACKDROP);
         ci[BORDER_X + x] = c ? c : bd;
     }

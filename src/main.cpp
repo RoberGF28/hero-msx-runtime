@@ -23,6 +23,7 @@
 #include "particles.h"
 #include "ambient.h"
 #include "layout.h"
+#include "grade.h"
 #include "rewind.h"
 #include "pausemenu.h"
 #include "ui.h"
@@ -112,6 +113,8 @@ struct Config {
     bool particles = true;              // sparks, debris, smoke, embers (part of the modern effects)
     bool screenShake = true;            // explosions and deaths shake the picture (modern effects)
     bool rumble = true;                 // gamepad rumble on explosions, kills and deaths
+    std::string colourGrade = "original"; // original | vivid | warm | film
+    bool vignette = true;               // darker corners (modern effects)
 };
 
 static std::string trim(const std::string& s) {
@@ -162,6 +165,8 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "particles") c.particles = b;
         else if (k == "screen_shake") c.screenShake = b;
         else if (k == "rumble") c.rumble = b;
+        else if (k == "colour_grade" || k == "color_grade") c.colourGrade = grade::NAMES[grade::fromName(v)];
+        else if (k == "vignette") c.vignette = b;
     }
 }
 
@@ -215,7 +220,11 @@ static void writeConfig(const std::string& path, const Config& c) {
          "particles = " << (c.particles ? 1 : 0) << "\n"
          "screen_shake = " << (c.screenShake ? 1 : 0) << "\n"
          "# Gamepad rumble on explosions, enemy kills and deaths\n"
-         "rumble = " << (c.rumble ? 1 : 0) << "\n";
+         "rumble = " << (c.rumble ? 1 : 0) << "\n"
+         "# Colour look: original | vivid | warm | film\n"
+         "colour_grade = " << c.colourGrade << "\n"
+         "# Darker corners around the play area (part of the modern effects)\n"
+         "vignette = " << (c.vignette ? 1 : 0) << "\n";
 }
 
 // The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
@@ -450,6 +459,7 @@ int main(int argc, char** argv) {
     msx.traceBios = traceBios;
     msx.traceCount = traceCount;
     msx.vdp.spriteLimit = cfg.spriteLimit;
+    grade::palette(grade::fromName(cfg.colourGrade), VDP::BASE_PALETTE, msx.vdp.palette);
     msx.psg.volume = cfg.volume / 100.0f;
     std::string err;
     if (romPath.empty() || !msx.loadROM(romPath, err)) {
@@ -735,6 +745,16 @@ int main(int argc, char** argv) {
         SDL_UpdateTexture(texSoft, nullptr, dot.data(), SOFT * 4);
         SDL_SetTextureScaleMode(texSoft, SDL_ScaleModeLinear);
     }
+    // Vignette: darker corners, multiplied over the play area.
+    const int VIG = 64;
+    SDL_Texture* texVig = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, VIG, VIG);
+    if (texVig) {
+        std::vector<uint32_t> v;
+        grade::vignette(VIG, 0.42f, v);
+        SDL_UpdateTexture(texVig, nullptr, v.data(), VIG * 4);
+        SDL_SetTextureScaleMode(texVig, SDL_ScaleModeLinear);
+        SDL_SetTextureBlendMode(texVig, SDL_BLENDMODE_MOD);
+    }
     // Widescreen side glow: small, stretched with bilinear filtering, dimmed and cooled.
     SDL_Texture* texAmb = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, ambient::W, ambient::H);
     if (texAmb) {
@@ -865,6 +885,8 @@ int main(int argc, char** argv) {
     opts.cameraCount = view25d::CAMERA_PRESETS;
     opts.filterNames = filters;
     opts.filterCount = FILTERS;
+    opts.gradeNames = grade::NAMES;
+    opts.gradeCount = grade::MODES;
 
     // Slot 1 keeps the old hero.state name; a thumbnail follows the snapshot in the file.
     static const char THUMB_MAGIC[8] = {'H', 'E', 'R', 'O', 'T', 'H', 'M', 'B'};
@@ -956,6 +978,8 @@ int main(int argc, char** argv) {
         opts.widescreen = cfg.widescreen;
         opts.transitions = cfg.transitions;
         opts.spriteLimit = msx.vdp.spriteLimit;
+        opts.grade = grade::fromName(cfg.colourGrade);
+        opts.vignette = cfg.vignette;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -1000,6 +1024,12 @@ int main(int argc, char** argv) {
             else rewinder.setCapacity(1);
         }
         cfg.transitions = opts.transitions;
+        cfg.vignette = opts.vignette;
+        if (cfg.colourGrade != grade::NAMES[opts.grade]) {
+            cfg.colourGrade = grade::NAMES[opts.grade];
+            grade::palette(opts.grade, VDP::BASE_PALETTE, msx.vdp.palette);
+            msx.vdp.redraw();   // the picture behind the menu shows the new look
+        }
         msx.vdp.spriteLimit = opts.spriteLimit;
         syncConfig();
     };
@@ -1462,6 +1492,10 @@ int main(int argc, char** argv) {
             draw(vGlow, texSoft);
             if (fill) SDL_RenderSetClipRect(ren, nullptr);
         }
+        if (texVig && modernFx && cfg.vignette && !overlay) {
+            SDL_Rect pa{int(ox + layout::PLAY.x * sx), int(oy + layout::PLAY.y * sy), int(layout::PLAY.w * sx + 0.5), int(layout::PLAY.h * sy + 0.5)};
+            SDL_RenderCopy(ren, texVig, nullptr, &pa);
+        }
         if (filterIdx == 2 || filterIdx == 3) {
             // Darken the lower part of every source line to imitate CRT scanlines.
             const SDL_Rect& area = fill ? play : dst;
@@ -1586,6 +1620,7 @@ int main(int argc, char** argv) {
     if (texAdd) SDL_DestroyTexture(texAdd);
     if (texBadge) SDL_DestroyTexture(texBadge);
     if (texSoft) SDL_DestroyTexture(texSoft);
+    if (texVig) SDL_DestroyTexture(texVig);
     if (texAmb) SDL_DestroyTexture(texAmb);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

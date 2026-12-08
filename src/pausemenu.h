@@ -15,6 +15,10 @@ struct PauseOptions {
     const char* const* filterNames = nullptr;
     int filterCount = 0;
     bool effects = true;
+    int grade = 0;        // colour look
+    const char* const* gradeNames = nullptr;
+    int gradeCount = 0;
+    bool vignette = true;
     bool transitions = true;
     int reverb = 22;      // 0..100
     int volume = 70;      // 0..100
