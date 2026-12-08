@@ -21,7 +21,7 @@ Hotkeys:    Esc, F1 or Pause = pause menu (4 save slots with thumbnails, video, 
             Backspace (hold) rewind up to 10 seconds
             F6/F7 save/load the selected slot   F8 reset   F9 sprite flicker on/off
             F5 2.5D view (on by default)   F4 camera angle
-            F3 modern effects (lighting, particles, screen shake, living camera, reverb)
+            F3 modern effects (lighting with laser and blast flashes, particles, screen shake, living camera, reverb)
             F10 filter (hd default; "sharp" is the original look)   F11 or Alt+Enter fullscreen   F12 screenshot
             Tab (hold) fast forward
 
@@ -30,6 +30,7 @@ Widescreen: the window is 16:9 and the cave fills its width, with the status bar
             for a glow at the sides or the classic shape.
 
 Colour:     the pause menu (Video) picks a colour look: original, vivid, warm or film.
+Extras:     Video page: soft vignette, and a faint rock background with parallax behind open cave.
 Sound:      clean (band-limited, no aliasing whine) by default; Audio page or sound = original.
 Run-ahead:  pause menu (Gameplay) or run_ahead = 1: the controls answer a frame sooner.
 Assists:    pause menu (Gameplay): infinite power, lives or dynamite.
