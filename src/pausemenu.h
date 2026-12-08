@@ -24,6 +24,14 @@ struct PauseOptions {
     bool runAhead = false;
     bool timer = false;   // speedrun timer
     bool assistPower = false, assistLives = false, assistDynamite = false;
+    // Controls: keyboard keys for up, down, left, right, fire, rewind (SDL scancodes) and
+    // what each gamepad face button does (A, B, X, Y: an index into padNames).
+    static const int KEYS = 6, PADS = 4;
+    int keys[KEYS] = {};
+    std::string keyNames[KEYS];
+    int pad[PADS] = {};
+    const char* const* padNames = nullptr;
+    int padCount = 0;
     bool transitions = true;
     int reverb = 22;      // 0..100
     int volume = 70;      // 0..100
@@ -44,13 +52,14 @@ class PauseMenu {
 public:
     static const int THUMB_W = 68, THUMB_H = 52, SLOTS = 4;
     enum Key { UP, DOWN, LEFT, RIGHT, OK, BACK };
-    enum Result { NONE, CLOSE, CHANGED, SAVE, LOAD, RESET, QUIT, CLEAR_TIMES };
-    enum Page { ROOT, VIDEO, AUDIO, GAMEPLAY, PAGES };
+    enum Result { NONE, CLOSE, CHANGED, SAVE, LOAD, RESET, QUIT, CLEAR_TIMES, RESET_CONTROLS };
+    enum Page { ROOT, VIDEO, AUDIO, GAMEPLAY, CONTROLS, PAGES };
 
     bool open = false;
     std::string status;   // one-line message shown in the panel
+    int capture = -1;     // waiting for a key for this binding (the front-end feeds it)
 
-    void show() { open = true; status.clear(); page = ROOT; }
+    void show() { open = true; status.clear(); page = ROOT; capture = -1; }
     Result input(Key k, PauseOptions& o);
     // game: the framebuffer (VDP::FB_W x VDP::FB_H); dst gets game + menu.
     void render(const uint32_t* game, uint32_t* dst, const PauseOptions& o, const SlotInfo* slots) const;

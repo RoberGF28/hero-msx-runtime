@@ -33,6 +33,7 @@ Sound:      clean (band-limited, no aliasing whine) by default; Audio page or so
 Run-ahead:  pause menu (Gameplay) or run_ahead = 1: the controls answer a frame sooner.
 Assists:    pause menu (Gameplay): infinite power, lives or dynamite.
 Timer:      pause menu (Gameplay) or timer = 1: time per level, best times in hero_times.txt.
+Controls:   pause menu (Controls): change the keys and what each gamepad button does.
 
 Settings are stored in hero.ini (created on first run); the pause menu
 saves its changes there.

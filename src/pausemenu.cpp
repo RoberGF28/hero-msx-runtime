@@ -9,7 +9,8 @@
 namespace {
 
 enum Item {
-    I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_RESET, I_QUIT,
+    I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_TO_CONTROLS, I_RESET, I_QUIT,
+    I_KEY0, I_KEY1, I_KEY2, I_KEY3, I_KEY4, I_KEY5, I_PAD0, I_PAD1, I_PAD2, I_PAD3, I_RESET_CONTROLS,
     I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_GRADE, I_EFFECTS, I_VIGNETTE, I_BACKGROUND, I_TRANSITIONS, I_SPRITES,
     I_SOUND, I_VOLUME, I_REVERB, I_RUMBLE,
     I_REWIND, I_RUNAHEAD, I_TIMER, I_POWER, I_LIVES, I_DYNAMITE, I_CLEAR_TIMES,
@@ -25,7 +26,8 @@ const Row ROOT_ROWS[] = {
     {I_LOAD, "LOAD GAME", "LOAD FROM THE SLOT (F7)"},
     {I_TO_VIDEO, "VIDEO", "PICTURE, 2.5D VIEW AND EFFECTS"},
     {I_TO_AUDIO, "AUDIO", "SOUND AND RUMBLE"},
-    {I_TO_GAMEPLAY, "GAMEPLAY", "REWIND AND HELPERS"},
+    {I_TO_GAMEPLAY, "GAMEPLAY", "REWIND, RUN-AHEAD, TIMER, ASSISTS"},
+    {I_TO_CONTROLS, "CONTROLS", "KEYS AND GAMEPAD BUTTONS"},
     {I_RESET, "RESET GAME", "RESTART THE MACHINE (F8)"},
     {I_QUIT, "QUIT", "CLOSE THE PROGRAM"},
 };
@@ -61,12 +63,28 @@ const Row GAMEPLAY_ROWS[] = {
     {I_BACK, "BACK", ""},
 };
 
+const Row CONTROLS_ROWS[] = {
+    {I_KEY0, "KEY UP", "ENTER, THEN PRESS A KEY"},
+    {I_KEY1, "KEY DOWN", "ENTER, THEN PRESS A KEY"},
+    {I_KEY2, "KEY LEFT", "ENTER, THEN PRESS A KEY"},
+    {I_KEY3, "KEY RIGHT", "ENTER, THEN PRESS A KEY"},
+    {I_KEY4, "KEY FIRE", "ENTER, THEN PRESS A KEY"},
+    {I_KEY5, "KEY REWIND", "ENTER, THEN PRESS A KEY"},
+    {I_PAD0, "PAD A", "FIRE, NONE OR AN MSX KEY"},
+    {I_PAD1, "PAD B", "FIRE, NONE OR AN MSX KEY"},
+    {I_PAD2, "PAD X", "FIRE, NONE OR AN MSX KEY"},
+    {I_PAD3, "PAD Y", "FIRE, NONE OR AN MSX KEY"},
+    {I_RESET_CONTROLS, "DEFAULTS", "ARROWS, SPACE, BACKSPACE, PAD: FIRE"},
+    {I_BACK, "BACK", ""},
+};
+
 struct PageDef { const char* title; const Row* rows; int count; };
 const PageDef PAGE_DEFS[PauseMenu::PAGES] = {
     {"PAUSED", ROOT_ROWS, int(sizeof(ROOT_ROWS) / sizeof(Row))},
     {"VIDEO", VIDEO_ROWS, int(sizeof(VIDEO_ROWS) / sizeof(Row))},
     {"AUDIO", AUDIO_ROWS, int(sizeof(AUDIO_ROWS) / sizeof(Row))},
     {"GAMEPLAY", GAMEPLAY_ROWS, int(sizeof(GAMEPLAY_ROWS) / sizeof(Row))},
+    {"CONTROLS", CONTROLS_ROWS, int(sizeof(CONTROLS_ROWS) / sizeof(Row))},
 };
 
 std::string upper(const char* s) {
@@ -83,7 +101,9 @@ std::string valueText(Item it, const PauseOptions& o) {
     char buf[32];
     switch (it) {
     case I_SLOT: std::snprintf(buf, sizeof(buf), "< %d >", o.slot + 1); return buf;
-    case I_TO_VIDEO: case I_TO_AUDIO: case I_TO_GAMEPLAY: return ">";
+    case I_TO_VIDEO: case I_TO_AUDIO: case I_TO_GAMEPLAY: case I_TO_CONTROLS: return ">";
+    case I_KEY0: case I_KEY1: case I_KEY2: case I_KEY3: case I_KEY4: case I_KEY5: return upper(o.keyNames[it - I_KEY0].c_str());
+    case I_PAD0: case I_PAD1: case I_PAD2: case I_PAD3: return o.padNames ? o.padNames[o.pad[it - I_PAD0]] : "";
     case I_VIEW3D: return onOff(o.view3d);
     case I_CAMERA: return upper(o.cameraNames ? o.cameraNames[o.camera] : "");
     case I_FILTER: return upper(o.filterNames ? o.filterNames[o.filter] : "");
@@ -113,6 +133,7 @@ std::string valueText(Item it, const PauseOptions& o) {
 
 PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     if (!open) return NONE;
+    if (capture >= 0) return NONE;   // the front-end is waiting for a key
     const PageDef& pd = PAGE_DEFS[page];
     int& s = sel[page];
     if (k == BACK) {
@@ -134,6 +155,16 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_TO_VIDEO: if (k != LEFT) page = VIDEO; return NONE;
     case I_TO_AUDIO: if (k != LEFT) page = AUDIO; return NONE;
     case I_TO_GAMEPLAY: if (k != LEFT) page = GAMEPLAY; return NONE;
+    case I_TO_CONTROLS: if (k != LEFT) page = CONTROLS; return NONE;
+    case I_KEY0: case I_KEY1: case I_KEY2: case I_KEY3: case I_KEY4: case I_KEY5:
+        if (k == OK) capture = int(pd.rows[s].item - I_KEY0);
+        return NONE;
+    case I_PAD0: case I_PAD1: case I_PAD2: case I_PAD3: {
+        int& p = o.pad[pd.rows[s].item - I_PAD0];
+        p = wrap(p + step, o.padCount);
+        return CHANGED;
+    }
+    case I_RESET_CONTROLS: return k == OK ? RESET_CONTROLS : NONE;
     case I_RESET: return k == OK ? RESET : NONE;
     case I_QUIT: return k == OK ? QUIT : NONE;
     case I_BACK: if (k == OK) page = ROOT; return NONE;
@@ -185,6 +216,7 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
         if (on) ui::drawText(dst, x0 + 6, y, ">", 1, col);
         ui::drawText(dst, labelX, y, pd.rows[i].label, 1, col);
         std::string v = valueText(pd.rows[i].item, o);
+        if (capture >= 0 && pd.rows[i].item == I_KEY0 + capture) v = "PRESS A KEY...";
         if (!v.empty()) ui::drawText(dst, valueX, y, v.c_str(), 1, on ? 0xFFFFFFFF : 0xFF909090);
     }
 
@@ -209,7 +241,7 @@ void PauseMenu::render(const uint32_t* game, uint32_t* dst, const PauseOptions& 
     }
 
     // What the selected row does, then the keys.
-    const char* help = status.empty() || root ? pd.rows[s].help : status.c_str();
+    const char* help = capture >= 0 ? "ESC: KEEP THE OLD KEY" : status.empty() || root ? pd.rows[s].help : status.c_str();
     if (help && *help) ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(help, 1) / 2, y1 - 24, help, 1, 0xFF80C0FF);
     const char* hint = root ? "ARROWS/D-PAD   ENTER/A   ESC/B: BACK" : "LEFT/RIGHT: CHANGE   ESC/B: BACK";
     ui::drawText(dst, (x0 + x1) / 2 - ui::textWidth(hint, 1) / 2, y1 - 11, hint, 1, 0xFF909090);

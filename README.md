@@ -25,13 +25,19 @@ with `start_menu = 0` in `hero.ini`.
 |---------------------|-------------------|-------------------------|
 | Start game          | 1                 | Start                   |
 | Move / fly          | Arrow keys        | D-pad / left stick      |
-| Fire                | Space             | A / Y                   |
+| Fire                | Space             | A, B, X, Y              |
 | Pause (in-game)     | End (MSX STOP)    | Back                    |
 | Pause menu          | Esc, F1 or Pause  | Start (in game), Guide  |
 | Rewind (hold)       | Backspace         | LB                      |
 
 Every other PC key is passed to the MSX keyboard (letters, digits, F2–F5,
 Enter, Shift, Ctrl...). Esc opens the pause menu (on the level-select screen it goes back).
+
+The pause menu's **Controls** page changes them: pick a row, press Enter, then the new
+key (Esc keeps the old one; a key already in use swaps places). Each gamepad face
+button can be FIRE, nothing, or an MSX key. They are saved in `hero.ini` as
+`key_up`, `key_down`, `key_left`, `key_right`, `key_fire`, `key_rewind` and
+`pad_a`, `pad_b`, `pad_x`, `pad_y`.
 
 ## Hotkeys
 
@@ -179,6 +185,7 @@ Arrows or the d-pad move, Enter / A changes or confirms, Esc / B goes back. The 
   sprite limit.
 - **Audio**: sound (clean / original), volume, reverb, rumble.
 - **Gameplay**: rewind, run-ahead, timer, infinite power / lives / dynamite, clear best times.
+- **Controls**: keyboard keys and gamepad buttons.
 - **Reset game** and **Quit**.
 
 Changes apply right away and are saved to `hero.ini` when the menu closes (the F-key
@@ -211,6 +218,7 @@ No ROM is included in this repository; supply your own.
              [--shot-from N] [--trace-hero] [--trace-sprites] [--trace-events] [--watch C15B,C031]
              [--rewind-test N] [--menu-shot out.bmp]
     hero.exe [--input "..."] --window-shot N out.bmp   (windowed: save the rendered frame N, then quit;
+             K_<key> presses a PC key, e.g. K_Z or K_Left;
              --input also takes P_OPEN, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_OK, P_BACK for the pause menu)
     hero.exe --perf        (windowed; logs frame timings to perf.log every 2 s)
 

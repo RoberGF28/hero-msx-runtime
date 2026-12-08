@@ -81,6 +81,13 @@ static const MsxKey* findKey(const std::string& n) {
 
 // ------------------------------------------------------------------ config
 
+// The rebindable keyboard actions (hero.ini: key_up, key_down, ...).
+static const char* const KEY_ACTIONS[6] = {"up", "down", "left", "right", "fire", "rewind"};
+enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_FIRE, KEY_REWIND };
+// What a gamepad face button can do: FIRE is the joystick trigger, the rest are MSX keys.
+static const char* const PAD_CHOICES[] = {"FIRE", "NONE", "SPACE", "RETURN", "ESC", "STOP", "1", "2", "3", "4", "5", "F1", "SHIFT", "CTRL", "GRAPH"};
+static const int PAD_CHOICE_COUNT = int(sizeof(PAD_CHOICES) / sizeof(PAD_CHOICES[0]));
+
 // widescreen setting
 enum { WIDE_OFF = 0, WIDE_GLOW = 1, WIDE_FILL = 2 };
 
@@ -95,7 +102,7 @@ struct Config {
     bool spriteLimit = false;           // false = no sprite dropout / flicker
     int volume = 70;
     // gamepad -> MSX mapping
-    std::string padA = "", padB = "", padX = "", padY = "";   // face buttons already act as joystick triggers
+    std::string padA = "FIRE", padB = "FIRE", padX = "FIRE", padY = "FIRE";   // FIRE (joystick trigger), NONE or an MSX key
     std::string padStart = "1", padBack = "STOP";
     bool padToJoystick = true;          // also feed MSX joystick port 1
     bool startMenu = true;              // starting-level menu over the demo loop
@@ -122,6 +129,8 @@ struct Config {
     bool runAhead = false;              // show one frame ahead to cut input lag
     bool assistPower = false, assistLives = false, assistDynamite = false;   // assists
     bool timer = false;                 // speedrun timer with a time per level
+    // Keyboard keys for up, down, left, right, fire, rewind
+    int keys[6] = {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_SPACE, SDL_SCANCODE_BACKSPACE};
 };
 
 static std::string trim(const std::string& s) {
@@ -149,10 +158,10 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "widescreen") c.widescreen = v == "glow" ? WIDE_GLOW : (v == "0" || v == "off") ? WIDE_OFF : WIDE_FILL;
         else if (k == "sprite_limit") c.spriteLimit = b;
         else if (k == "volume") c.volume = std::clamp(std::atoi(v.c_str()), 0, 100);
-        else if (k == "pad_a") c.padA = v;
-        else if (k == "pad_b") c.padB = v;
-        else if (k == "pad_x") c.padX = v;
-        else if (k == "pad_y") c.padY = v;
+        else if (k == "pad_a") c.padA = v.empty() ? "FIRE" : v;
+        else if (k == "pad_b") c.padB = v.empty() ? "FIRE" : v;
+        else if (k == "pad_x") c.padX = v.empty() ? "FIRE" : v;
+        else if (k == "pad_y") c.padY = v.empty() ? "FIRE" : v;
         else if (k == "pad_start") c.padStart = v;
         else if (k == "pad_back") c.padBack = v;
         else if (k == "pad_to_joystick") c.padToJoystick = b;
@@ -181,6 +190,13 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "assist_lives") c.assistLives = b;
         else if (k == "assist_dynamite") c.assistDynamite = b;
         else if (k == "timer") c.timer = b;
+        else if (k.rfind("key_", 0) == 0) {
+            for (int i = 0; i < 6; i++)
+                if (k == std::string("key_") + KEY_ACTIONS[i]) {
+                    SDL_Scancode sc = SDL_GetScancodeFromName(v.c_str());
+                    if (sc != SDL_SCANCODE_UNKNOWN) c.keys[i] = sc;
+                }
+        }
     }
 }
 
@@ -204,7 +220,15 @@ static void writeConfig(const std::string& path, const Config& c) {
          "# 1 = original hardware limit of 4 sprites per line (causes flicker/dropout)\n"
          "sprite_limit = " << (c.spriteLimit ? 1 : 0) << "\n"
          "volume = " << c.volume << "\n"
-         "# Gamepad buttons -> MSX key names (SPACE, RETURN, ESC, F1..F5, A..Z, 0..9, SHIFT, CTRL, ...)\n"
+         "# Keyboard keys (SDL key names: Up, Down, Left, Right, Space, Backspace, Z, Left Ctrl, ...)\n"
+         "key_up = " << SDL_GetScancodeName(SDL_Scancode(c.keys[0])) << "\n"
+         "key_down = " << SDL_GetScancodeName(SDL_Scancode(c.keys[1])) << "\n"
+         "key_left = " << SDL_GetScancodeName(SDL_Scancode(c.keys[2])) << "\n"
+         "key_right = " << SDL_GetScancodeName(SDL_Scancode(c.keys[3])) << "\n"
+         "key_fire = " << SDL_GetScancodeName(SDL_Scancode(c.keys[4])) << "\n"
+         "key_rewind = " << SDL_GetScancodeName(SDL_Scancode(c.keys[5])) << "\n"
+         "# Gamepad buttons: FIRE (joystick trigger), NONE, or an MSX key name\n"
+         "# (SPACE, RETURN, ESC, F1..F5, A..Z, 0..9, SHIFT, CTRL, ...)\n"
          "pad_a = " << c.padA << "\npad_b = " << c.padB << "\npad_x = " << c.padX << "\npad_y = " << c.padY << "\n"
          "pad_start = " << c.padStart << "\npad_back = " << c.padBack << "\n"
          "# Gamepad d-pad/stick also drives the MSX cursor keys; 1 = additionally drive MSX joystick port 1\n"
@@ -394,7 +418,7 @@ static bool saveBMP(const uint32_t* pixels, const std::string& path, int w = VDP
 }
 
 // Scripted input for headless testing: "KEY@start-end;KEY@start-end"  (frames)
-struct ScriptEvent { const MsxKey* key; int joyBit; int start, end; int menuAct = -1; int pauseAct = -1; };
+struct ScriptEvent { const MsxKey* key; int joyBit; int start, end; int menuAct = -1; int pauseAct = -1; int pcKey = 0; };
 
 static std::vector<ScriptEvent> parseScript(const std::string& s) {
     std::vector<ScriptEvent> out;
@@ -413,7 +437,9 @@ static std::vector<ScriptEvent> parseScript(const std::string& s) {
         // Pause menu keys (window only): P_UP, P_DOWN, P_LEFT, P_RIGHT, P_OK, P_BACK, and P_OPEN to open it.
         static const char* pauseNames[] = {"P_UP", "P_DOWN", "P_LEFT", "P_RIGHT", "P_OK", "P_BACK", "P_OPEN"};
         for (int i = 0; i < 7; i++) if (name == pauseNames[i]) e.pauseAct = i;
-        if (e.key || e.joyBit >= 0 || e.menuAct >= 0 || e.pauseAct >= 0) out.push_back(e);
+        // PC keys (window only), as if typed: K_Z, K_Left, K_Space ... (SDL key names)
+        if (name.rfind("K_", 0) == 0) e.pcKey = SDL_GetScancodeFromName(name.substr(2).c_str());
+        if (e.key || e.joyBit >= 0 || e.menuAct >= 0 || e.pauseAct >= 0 || e.pcKey) out.push_back(e);
     }
     return out;
 }
@@ -609,6 +635,9 @@ int main(int argc, char** argv) {
             static const char* const filtNames[] = {"sharp", "smooth", "scanlines", "crt", "hd"};
             po.cameraNames = camNames; po.cameraCount = 5;
             po.filterNames = filtNames; po.filterCount = 5; po.filter = 4;
+            po.gradeNames = grade::NAMES; po.gradeCount = grade::MODES;
+            po.padNames = PAD_CHOICES; po.padCount = PAD_CHOICE_COUNT;
+            for (int i = 0; i < PauseOptions::KEYS; i++) po.keyNames[i] = SDL_GetScancodeName(SDL_Scancode(cfg.keys[i]));
             SlotInfo sl[PauseMenu::SLOTS];
             sl[0].used = true;
             sl[0].thumb.resize(size_t(PauseMenu::THUMB_W) * PauseMenu::THUMB_H);
@@ -845,11 +874,19 @@ int main(int argc, char** argv) {
 
     // Gamepad state -> MSX
     uint8_t padDirs = 0;            // bit0 up,1 down,2 left,3 right
-    std::map<int, const MsxKey*> padButtonKeys = {
-        {SDL_CONTROLLER_BUTTON_A, findKey(cfg.padA)}, {SDL_CONTROLLER_BUTTON_B, findKey(cfg.padB)},
-        {SDL_CONTROLLER_BUTTON_X, findKey(cfg.padX)}, {SDL_CONTROLLER_BUTTON_Y, findKey(cfg.padY)},
-        {SDL_CONTROLLER_BUTTON_START, findKey(cfg.padStart)}, {SDL_CONTROLLER_BUTTON_BACK, findKey(cfg.padBack)},
+    // Face buttons: FIRE is the joystick trigger; anything else is the MSX key it names.
+    std::map<int, const MsxKey*> padButtonKeys;
+    std::map<int, bool> padFire;
+    auto rebuildPad = [&]() {
+        padButtonKeys = {
+            {SDL_CONTROLLER_BUTTON_A, findKey(cfg.padA)}, {SDL_CONTROLLER_BUTTON_B, findKey(cfg.padB)},
+            {SDL_CONTROLLER_BUTTON_X, findKey(cfg.padX)}, {SDL_CONTROLLER_BUTTON_Y, findKey(cfg.padY)},
+            {SDL_CONTROLLER_BUTTON_START, findKey(cfg.padStart)}, {SDL_CONTROLLER_BUTTON_BACK, findKey(cfg.padBack)},
+        };
+        padFire = {{SDL_CONTROLLER_BUTTON_A, cfg.padA == "FIRE"}, {SDL_CONTROLLER_BUTTON_B, cfg.padB == "FIRE"},
+                   {SDL_CONTROLLER_BUTTON_X, cfg.padX == "FIRE"}, {SDL_CONTROLLER_BUTTON_Y, cfg.padY == "FIRE"}};
     };
+    rebuildPad();
     uint8_t padButtonsJoy = 0;
     uint8_t kbdDirs = 0;
     int stickZone = 0, stickZoneX = 0;
@@ -1028,6 +1065,45 @@ int main(int argc, char** argv) {
         writeConfig(cfgPath, cfg);
         settingsDirty = false;
     };
+    // Controls page: keys and pad buttons as the menu shows them.
+    int padShown[PauseOptions::PADS] = {};
+    auto syncControls = [&]() {
+        opts.padNames = PAD_CHOICES;
+        opts.padCount = PAD_CHOICE_COUNT;
+        for (int i = 0; i < PauseOptions::KEYS; i++) {
+            opts.keys[i] = cfg.keys[i];
+            const char* n = SDL_GetScancodeName(SDL_Scancode(cfg.keys[i]));
+            opts.keyNames[i] = n && *n ? n : "?";
+        }
+        const std::string* pads[PauseOptions::PADS] = {&cfg.padA, &cfg.padB, &cfg.padX, &cfg.padY};
+        for (int p = 0; p < PauseOptions::PADS; p++) {
+            int idx = 0;   // a key from hero.ini that isn't in the list shows as FIRE until changed here
+            for (int c = 0; c < PAD_CHOICE_COUNT; c++) if (*pads[p] == PAD_CHOICES[c]) idx = c;
+            opts.pad[p] = padShown[p] = idx;
+        }
+    };
+    auto bindKey = [&](int action, SDL_Scancode sc) {
+        int old = cfg.keys[action];
+        for (int j = 0; j < PauseOptions::KEYS; j++)
+            if (j != action && cfg.keys[j] == sc) cfg.keys[j] = old;   // swap with the action that had it
+        cfg.keys[action] = sc;
+        syncControls();
+        syncConfig();
+    };
+    auto applyControls = [&]() {
+        std::string* pads[PauseOptions::PADS] = {&cfg.padA, &cfg.padB, &cfg.padX, &cfg.padY};
+        for (int p = 0; p < PauseOptions::PADS; p++)
+            if (opts.pad[p] != padShown[p]) { *pads[p] = PAD_CHOICES[opts.pad[p]]; padShown[p] = opts.pad[p]; }
+        rebuildPad();
+    };
+    auto resetControls = [&]() {
+        Config d;
+        std::copy(d.keys, d.keys + 6, cfg.keys);
+        cfg.padA = d.padA; cfg.padB = d.padB; cfg.padX = d.padX; cfg.padY = d.padY;
+        rebuildPad();
+        syncControls();
+        syncConfig();
+    };
     auto openPauseMenu = [&]() {
         opts.view3d = view3d;
         opts.camera = camera;
@@ -1050,6 +1126,7 @@ int main(int argc, char** argv) {
         opts.assistPower = assists.power;
         opts.assistLives = assists.lives;
         opts.assistDynamite = assists.dynamite;
+        syncControls();
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -1102,6 +1179,7 @@ int main(int argc, char** argv) {
         cfg.assistPower = assists.power = opts.assistPower;
         cfg.assistLives = assists.lives = opts.assistLives;
         cfg.assistDynamite = assists.dynamite = opts.assistDynamite;
+        applyControls();
         if (cfg.colourGrade != grade::NAMES[opts.grade]) {
             cfg.colourGrade = grade::NAMES[opts.grade];
             grade::palette(opts.grade, VDP::BASE_PALETTE, msx.vdp.palette);
@@ -1129,6 +1207,7 @@ int main(int argc, char** argv) {
             notify("Reset");
             break;
         case PauseMenu::CLEAR_TIMES: timer.clearBest(); pmenu.status = "BEST TIMES CLEARED"; break;
+        case PauseMenu::RESET_CONTROLS: resetControls(); pmenu.status = "DEFAULT CONTROLS"; break;
         case PauseMenu::QUIT: running = false; break;
         default: break;
         }
@@ -1159,6 +1238,13 @@ int main(int argc, char** argv) {
                 bool down = ev.type == SDL_KEYDOWN;
                 SDL_Scancode sc = ev.key.keysym.scancode;
                 if (pmenu.open) {   // the pause menu takes the whole keyboard
+                    if (pmenu.capture >= 0) {   // binding a key
+                        if (down && !ev.key.repeat) {
+                            if (sc != SDL_SCANCODE_ESCAPE) bindKey(pmenu.capture, sc);
+                            pmenu.capture = -1;
+                        }
+                        continue;
+                    }
                     if (!down) continue;
                     if (sc == SDL_SCANCODE_UP) menuInput(PauseMenu::UP);
                     else if (sc == SDL_SCANCODE_DOWN) menuInput(PauseMenu::DOWN);
@@ -1171,7 +1257,7 @@ int main(int argc, char** argv) {
                         menuInput(PauseMenu::BACK);
                     continue;
                 }
-                if (sc == SDL_SCANCODE_BACKSPACE) {   // hold to rewind
+                if (sc == SDL_Scancode(cfg.keys[KEY_REWIND])) {   // hold to rewind
                     if (!ev.key.repeat) {
                         rewinding = down && rewindOn;
                         if (rewinding) releaseInputs();
@@ -1249,12 +1335,13 @@ int main(int argc, char** argv) {
                     if (used) continue;
                 }
                 // Arrow keys are tracked separately so the gamepad can share them.
-                int dirBit = sc == SDL_SCANCODE_UP ? 1 : sc == SDL_SCANCODE_DOWN ? 2 : sc == SDL_SCANCODE_LEFT ? 4 : sc == SDL_SCANCODE_RIGHT ? 8 : 0;
+                int dirBit = sc == cfg.keys[KEY_UP] ? 1 : sc == cfg.keys[KEY_DOWN] ? 2 : sc == cfg.keys[KEY_LEFT] ? 4 : sc == cfg.keys[KEY_RIGHT] ? 8 : 0;
                 if (dirBit) {
                     if (down) kbdDirs |= dirBit; else kbdDirs &= ~dirBit;
                     refreshDirections();
                     continue;
                 }
+                if (sc == cfg.keys[KEY_FIRE]) { msx.setKey(8, 0, down); continue; }   // fire is the MSX space bar
                 for (const MsxKey& k : MSX_KEYS)
                     if (sc != SDL_SCANCODE_UNKNOWN && (k.sc == sc || k.alt == sc)) msx.setKey(k.row, k.bit, down);
                 break;
@@ -1276,6 +1363,10 @@ int main(int argc, char** argv) {
                 int b = ev.cbutton.button;
                 if (pmenu.open) {
                     if (!down) break;
+                    if (pmenu.capture >= 0) {   // binding a key: B or Back keeps the old one
+                        if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_BACK) pmenu.capture = -1;
+                        break;
+                    }
                     if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) menuInput(PauseMenu::UP);
                     else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) menuInput(PauseMenu::DOWN);
                     else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) menuInput(PauseMenu::LEFT);
@@ -1313,7 +1404,7 @@ int main(int argc, char** argv) {
                 } else {
                     auto it = padButtonKeys.find(b);
                     if (it != padButtonKeys.end() && it->second) msx.setKey(it->second->row, it->second->bit, down);
-                    int jb = (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_Y) ? 0x10 :
+                    int jb = !padFire[b] ? 0 : (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_Y) ? 0x10 :
                              (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_X) ? 0x20 : 0;
                     if (jb) { if (down) padButtonsJoy |= jb; else padButtonsJoy &= ~jb; }
                     if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) fast = down;
@@ -1353,7 +1444,12 @@ int main(int argc, char** argv) {
 
         // --input pause-menu keys run on displayed frames, since the game stops while the menu is open.
         for (const ScriptEvent& e : events)
-            if (e.pauseAct >= 0 && e.start == loops) {
+            if (e.pcKey && (e.start == loops || e.end == loops)) {
+                SDL_Event k{};
+                k.type = e.start == loops ? SDL_KEYDOWN : SDL_KEYUP;
+                k.key.keysym.scancode = SDL_Scancode(e.pcKey);
+                SDL_PushEvent(&k);
+            } else if (e.pauseAct >= 0 && e.start == loops) {
                 if (e.pauseAct == 6) { if (!pmenu.open) openPauseMenu(); }
                 else if (pmenu.open) menuInput(PauseMenu::Key(e.pauseAct));
             }
