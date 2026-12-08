@@ -22,6 +22,8 @@ struct PauseOptions {
     bool background = true;
     bool cleanSound = true;
     bool runAhead = false;
+    bool timer = false;   // speedrun timer
+    bool assistPower = false, assistLives = false, assistDynamite = false;
     bool transitions = true;
     int reverb = 22;      // 0..100
     int volume = 70;      // 0..100
@@ -42,7 +44,7 @@ class PauseMenu {
 public:
     static const int THUMB_W = 68, THUMB_H = 52, SLOTS = 4;
     enum Key { UP, DOWN, LEFT, RIGHT, OK, BACK };
-    enum Result { NONE, CLOSE, CHANGED, SAVE, LOAD, RESET, QUIT };
+    enum Result { NONE, CLOSE, CHANGED, SAVE, LOAD, RESET, QUIT, CLEAR_TIMES };
     enum Page { ROOT, VIDEO, AUDIO, GAMEPLAY, PAGES };
 
     bool open = false;

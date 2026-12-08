@@ -64,7 +64,7 @@ void Watcher::observe(const MSX& msx, const fx::Hero& hero) {
             events.push_back({Event::EXPLOSION, flashX, flashY});
         } else if (flashing) {
             calmFrames = backdrop == flashBackdrop ? calmFrames + 1 : 0;
-            if (calmFrames >= 3 || frame - flashStart > 60) {
+            if (calmFrames >= 4 || frame - flashStart > 60) {   // the flash can pause for 3 frames
                 flashing = false;
                 // Rock that was there before the blast and is gone now.
                 Event e{Event::WALL_DEBRIS, flashX, flashY};

@@ -154,6 +154,20 @@ from a snapshot, and you see that second frame. The controls answer one frame
 sooner; the game itself plays exactly the same. It costs a second emulated frame
 per frame, so it is off by default.
 
+## Assists and speedrun timer
+
+The pause menu's Gameplay page has three assists: **infinite power**, **infinite
+lives** and **infinite dynamite** (`assist_power`, `assist_lives`, `assist_dynamite`).
+They watch the counters the game keeps in RAM and give back what the game just took:
+the slow power drain, a life when the hero returns, a stick when one is placed. The
+end-of-level bonus count still runs as normal.
+
+The **timer** (`timer = 1`) shows the current level's time and the total in the top
+right corner, and when a level is done, its time against your best (green when
+faster). Best times per level are kept in `hero_times.txt`; a level only counts when
+it was played from its start without assists, rewind or loading a save (a `*` marks
+one that won't count). Clear them from the same page.
+
 ## Pause menu (Esc, F1, Pause, or Start / Guide on a gamepad)
 
 Arrows or the d-pad move, Enter / A changes or confirms, Esc / B goes back. The menu has:
@@ -164,7 +178,7 @@ Arrows or the d-pad move, Enter / A changes or confirms, Esc / B goes back. The 
   vignette, background, transitions,
   sprite limit.
 - **Audio**: sound (clean / original), volume, reverb, rumble.
-- **Gameplay**: rewind, run-ahead.
+- **Gameplay**: rewind, run-ahead, timer, infinite power / lives / dynamite, clear best times.
 - **Reset game** and **Quit**.
 
 Changes apply right away and are saved to `hero.ini` when the menu closes (the F-key
@@ -178,7 +192,8 @@ Created on first run. Options: window `scale`, `fullscreen`, `filter`,
 `view_3d_shadows`, `lighting`, `living_camera`, `reverb`, `reverb_amount`
 (0-100), `transitions`, `rewind`, `rewind_seconds` (1-60), `particles`,
 `screen_shake`, `rumble`, `effects` (the F3 switch), `colour_grade` (original, vivid,
-warm, film), `vignette`, `background`, `sound` (clean or original), `run_ahead`, and gamepad button →
+warm, film), `vignette`, `background`, `sound` (clean or original), `run_ahead`, `assist_power`, `assist_lives`,
+`assist_dynamite`, `timer`, and gamepad button →
 MSX key mappings (`pad_a`, `pad_b`, `pad_x`, `pad_y`, `pad_start`, `pad_back`).
 
 ## Building
@@ -220,3 +235,4 @@ No ROM is included in this repository; supply your own.
 - `src/layout.cpp` – the widescreen fill layout (enlarged play area, status bar strip)
 - `src/grade.cpp` – colour looks for the 16-colour palette and the vignette mask
 - `src/background.cpp` – the generated far rock layer and its parallax
+- `src/assist.cpp` – assists (power, lives, dynamite) and the speedrun timer

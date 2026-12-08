@@ -25,6 +25,7 @@
 #include "layout.h"
 #include "grade.h"
 #include "background.h"
+#include "assist.h"
 #include "rewind.h"
 #include "pausemenu.h"
 #include "ui.h"
@@ -119,6 +120,8 @@ struct Config {
     bool background = true;             // distant rock layer behind the cave (modern effects)
     bool cleanSound = true;             // band-limited sound (no aliasing whine); false = raw chip output
     bool runAhead = false;              // show one frame ahead to cut input lag
+    bool assistPower = false, assistLives = false, assistDynamite = false;   // assists
+    bool timer = false;                 // speedrun timer with a time per level
 };
 
 static std::string trim(const std::string& s) {
@@ -174,6 +177,10 @@ static void loadConfig(const std::string& path, Config& c) {
         else if (k == "background") c.background = b;
         else if (k == "sound") c.cleanSound = v != "original";
         else if (k == "run_ahead") c.runAhead = b;
+        else if (k == "assist_power") c.assistPower = b;
+        else if (k == "assist_lives") c.assistLives = b;
+        else if (k == "assist_dynamite") c.assistDynamite = b;
+        else if (k == "timer") c.timer = b;
     }
 }
 
@@ -237,7 +244,14 @@ static void writeConfig(const std::string& path, const Config& c) {
          "# clean = band-limited sound without aliasing whine; original = the chip's raw output\n"
          "sound = " << (c.cleanSound ? "clean" : "original") << "\n"
          "# Run-ahead: show the next frame early so the controls answer a frame sooner (costs CPU)\n"
-         "run_ahead = " << (c.runAhead ? 1 : 0) << "\n";
+         "run_ahead = " << (c.runAhead ? 1 : 0) << "\n"
+         "# Assists: power that never runs out, lives that are not used up, dynamite that is not used up\n"
+         "assist_power = " << (c.assistPower ? 1 : 0) << "\n"
+         "assist_lives = " << (c.assistLives ? 1 : 0) << "\n"
+         "assist_dynamite = " << (c.assistDynamite ? 1 : 0) << "\n"
+         "# Speedrun timer with a time per level; best times go to hero_times.txt\n"
+         "# (only levels played without assists, rewind or loading count)\n"
+         "timer = " << (c.timer ? 1 : 0) << "\n";
 }
 
 // The hero is drawn with sprite planes 8-11: two 16x16 pairs, the lower pair 16 pixels down.
@@ -520,6 +534,12 @@ int main(int argc, char** argv) {
             applyScript(f);
             menu.frame(msx);
             msx.runFrame();
+            {
+                static assist::Helper hhelper;   // assists in headless runs too (for testing)
+                assist::Options ho;
+                ho.power = cfg.assistPower; ho.lives = cfg.assistLives; ho.dynamite = cfg.assistDynamite;
+                hhelper.apply(msx, ho);
+            }
             if (traceHero) {
                 static std::vector<uint32_t> prevFb(msx.vdp.fb, msx.vdp.fb + VDP::FB_W * VDP::FB_H);
                 int changed = 0, total = 0;
@@ -761,6 +781,10 @@ int main(int argc, char** argv) {
     }
     // Vignette: darker corners, multiplied over the play area.
     const int VIG = 64;
+    // Speedrun timer text.
+    const int TIMER_W = 114, TIMER_H = 21;
+    SDL_Texture* texTimer = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TIMER_W, TIMER_H);
+    if (texTimer) SDL_SetTextureBlendMode(texTimer, SDL_BLENDMODE_BLEND);
     SDL_Texture* texVig = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, VIG, VIG);
     // Background depth layer: a generated rock tile, repeated behind the open cave.
     SDL_Texture* texBg = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, background::SIZE, background::SIZE);
@@ -851,6 +875,13 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> aheadState;     // run-ahead snapshot
     fx::Hero aheadHero;                  // where the hero is in the frame on show
     bool aheadShown = false;             // the picture is a run-ahead frame
+    // Assists and the speedrun timer.
+    assist::Options assists;
+    assists.power = cfg.assistPower; assists.lives = cfg.assistLives; assists.dynamite = cfg.assistDynamite;
+    assist::Helper helper;
+    assist::Timer timer;
+    timer.path = dir + "hero_times.txt";
+    timer.load();
     background::Parallax bgPar;          // where the far rock layer sits
     fx::Hero lastHero;                   // last place the hero was seen (for screen changes)
     std::vector<fx::Light> frameLights;
@@ -893,6 +924,7 @@ int main(int argc, char** argv) {
         blast = BlastLight();
         bgPar.primed = false;
         aheadShown = false;
+        helper.reset();
     };
 
     bool running = true, paused = false, fast = false;
@@ -963,6 +995,7 @@ int main(int argc, char** argv) {
     };
     auto loadSlot = [&](int i) {
         if (!msx.loadState(slotPath(i))) return false;
+        timer.taint();
         msx.vdp.redraw();
         rewinder.clear();
         trans.cancel();
@@ -1013,6 +1046,10 @@ int main(int argc, char** argv) {
         opts.background = cfg.background;
         opts.cleanSound = cfg.cleanSound;
         opts.runAhead = runAhead;
+        opts.timer = cfg.timer;
+        opts.assistPower = assists.power;
+        opts.assistLives = assists.lives;
+        opts.assistDynamite = assists.dynamite;
         releaseInputs();
         rewinding = false;
         fast = false;
@@ -1061,6 +1098,10 @@ int main(int argc, char** argv) {
         cfg.background = opts.background;
         msx.psg.clean = cfg.cleanSound = opts.cleanSound;
         cfg.runAhead = runAhead = opts.runAhead;
+        cfg.timer = opts.timer;
+        cfg.assistPower = assists.power = opts.assistPower;
+        cfg.assistLives = assists.lives = opts.assistLives;
+        cfg.assistDynamite = assists.dynamite = opts.assistDynamite;
         if (cfg.colourGrade != grade::NAMES[opts.grade]) {
             cfg.colourGrade = grade::NAMES[opts.grade];
             grade::palette(opts.grade, VDP::BASE_PALETTE, msx.vdp.palette);
@@ -1083,10 +1124,11 @@ int main(int argc, char** argv) {
             else pmenu.status = "SLOT IS EMPTY";
             break;
         case PauseMenu::RESET:
-            msx.reset(); menu.reset(); rewinder.clear(); trans.cancel(); effectsReset();
+            msx.reset(); menu.reset(); rewinder.clear(); trans.cancel(); effectsReset(); timer.reset();
             pmenu.open = false;
             notify("Reset");
             break;
+        case PauseMenu::CLEAR_TIMES: timer.clearBest(); pmenu.status = "BEST TIMES CLEARED"; break;
         case PauseMenu::QUIT: running = false; break;
         default: break;
         }
@@ -1157,7 +1199,7 @@ int main(int argc, char** argv) {
                                                    : "Slot " + std::to_string(opts.slot + 1) + " is empty");
                         continue;
                     }
-                    if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); effectsReset(); notify("Reset"); continue; }
+                    if (sc == SDL_SCANCODE_F8) { msx.reset(); menu.reset(); effectsReset(); timer.reset(); notify("Reset"); continue; }
                     if (sc == SDL_SCANCODE_F5) {
                         if (!texHD) { notify("2.5D view not available"); continue; }
                         view3d = !view3d; syncConfig();
@@ -1322,6 +1364,7 @@ int main(int argc, char** argv) {
             // Step back two snapshots per displayed frame (2x speed); no sound.
             bool any = false;
             for (int i = 0; i < 2; i++) any |= rewinder.pop(msx);
+            timer.taint();
             if (!any && !rewindEmptyShown) { notify("Rewind: no more history"); rewindEmptyShown = true; }
             trans.cancel();
             effectsReset();
@@ -1333,6 +1376,8 @@ int main(int argc, char** argv) {
                 if (!events.empty()) applyScript(frame);   // --input also drives the window (testing)
                 menu.frame(msx);
                 msx.runFrame();
+                helper.apply(msx, assists);
+                timer.update(msx, assists.any());   // always timing; shown when the timer is on
                 if (rewindOn) rewinder.push(msx);
                 // Particles, shake and rumble follow the game frame by frame.
                 fx::Hero stepHero = findHero(msx);
@@ -1605,6 +1650,35 @@ int main(int argc, char** argv) {
                 SDL_RenderFillRects(ren, rects.data(), int(rects.size()));
             }
         }
+        if (cfg.timer && texTimer && !overlay && (timer.running || timer.splitShow > 0)) {
+            // Speedrun timer, top right of the play area: this level's time, then the last split or the total.
+            static uint32_t tb[VDP::FB_W * VDP::FB_H];
+            ui::fillRect(tb, 0, 0, TIMER_W, TIMER_H, 0xB0101018);
+            char l1[40], l2[48];
+            std::snprintf(l1, sizeof(l1), "LEVEL %d  %s%s", timer.level, assist::Timer::format(timer.levelFrames).c_str(),
+                          timer.tainted ? "*" : "");
+            uint32_t c2 = 0xFFA0A0A0;
+            if (timer.splitShow > 0) {
+                if (timer.splitHadBest) {
+                    double d = timer.splitDelta / 59.922;
+                    std::snprintf(l2, sizeof(l2), "L%d %s %c%.2f", timer.splitLevel, assist::Timer::format(timer.splitFrames).c_str(),
+                                  d < 0 ? '-' : '+', std::fabs(d));
+                    c2 = d < 0 ? 0xFF60E080 : 0xFFFF7060;
+                } else {
+                    std::snprintf(l2, sizeof(l2), "L%d %s %s", timer.splitLevel, assist::Timer::format(timer.splitFrames).c_str(),
+                                  timer.splitBest ? "BEST" : "");
+                    c2 = timer.splitBest ? 0xFF60E080 : 0xFFA0A0A0;
+                }
+            } else {
+                std::snprintf(l2, sizeof(l2), "TOTAL %s", assist::Timer::format(timer.totalFrames).c_str());
+            }
+            ui::drawText(tb, 3, 3, l1, 1, 0xFFFFFFFF);
+            ui::drawText(tb, 3, 12, l2, 1, c2);
+            SDL_UpdateTexture(texTimer, nullptr, tb, VDP::FB_W * 4);
+            const double tx = layout::PLAY.x + layout::PLAY.w - TIMER_W - 3, ty = layout::PLAY.y + 3;
+            SDL_Rect d{int(ox + tx * sx), int(oy + ty * sy), int(TIMER_W * sx + 0.5), int(TIMER_H * sy + 0.5)};
+            SDL_RenderCopy(ren, texTimer, nullptr, &d);
+        }
         if (paused) {
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 120);
             SDL_RenderFillRect(ren, fill ? nullptr : &dst);
@@ -1716,6 +1790,7 @@ int main(int argc, char** argv) {
     if (texSoft) SDL_DestroyTexture(texSoft);
     if (texVig) SDL_DestroyTexture(texVig);
     if (texBg) SDL_DestroyTexture(texBg);
+    if (texTimer) SDL_DestroyTexture(texTimer);
     if (texAmb) SDL_DestroyTexture(texAmb);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

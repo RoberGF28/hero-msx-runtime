@@ -31,6 +31,7 @@ public:
     uint8_t joy[2] = {0, 0};
 
     const uint8_t* ramData() const { return ram; }
+    void pokeRam(uint16_t a, uint8_t v) { ram[a] = v; }   // front-end helpers (assists)
     bool saveState(const std::string& path);
     bool loadState(const std::string& path);
     // In-memory snapshots (same layout as the files), used by rewind and save slots.

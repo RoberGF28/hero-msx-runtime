@@ -12,7 +12,7 @@ enum Item {
     I_RESUME, I_SLOT, I_SAVE, I_LOAD, I_TO_VIDEO, I_TO_AUDIO, I_TO_GAMEPLAY, I_RESET, I_QUIT,
     I_VIEW3D, I_CAMERA, I_FILTER, I_WIDESCREEN, I_FULLSCREEN, I_GRADE, I_EFFECTS, I_VIGNETTE, I_BACKGROUND, I_TRANSITIONS, I_SPRITES,
     I_SOUND, I_VOLUME, I_REVERB, I_RUMBLE,
-    I_REWIND, I_RUNAHEAD,
+    I_REWIND, I_RUNAHEAD, I_TIMER, I_POWER, I_LIVES, I_DYNAMITE, I_CLEAR_TIMES,
     I_BACK,
 };
 
@@ -53,6 +53,11 @@ const Row AUDIO_ROWS[] = {
 const Row GAMEPLAY_ROWS[] = {
     {I_REWIND, "REWIND", "HOLD BACKSPACE OR LEFT SHOULDER"},
     {I_RUNAHEAD, "RUN-AHEAD", "CONTROLS ANSWER A FRAME SOONER"},
+    {I_TIMER, "TIMER", "TIME EACH LEVEL, KEEP THE BEST"},
+    {I_POWER, "INF. POWER", "POWER NEVER RUNS OUT"},
+    {I_LIVES, "INF. LIVES", "LIVES ARE NOT USED UP"},
+    {I_DYNAMITE, "INF. DYNAMITE", "DYNAMITE IS NOT USED UP"},
+    {I_CLEAR_TIMES, "CLEAR BEST TIMES", "FORGET ALL BEST LEVEL TIMES"},
     {I_BACK, "BACK", ""},
 };
 
@@ -96,6 +101,10 @@ std::string valueText(Item it, const PauseOptions& o) {
     case I_SOUND: return o.cleanSound ? "CLEAN" : "ORIGINAL";
     case I_REWIND: return onOff(o.rewind);
     case I_RUNAHEAD: return onOff(o.runAhead);
+    case I_TIMER: return onOff(o.timer);
+    case I_POWER: return onOff(o.assistPower);
+    case I_LIVES: return onOff(o.assistLives);
+    case I_DYNAMITE: return onOff(o.assistDynamite);
     default: return "";
     }
 }
@@ -145,6 +154,11 @@ PauseMenu::Result PauseMenu::input(Key k, PauseOptions& o) {
     case I_SOUND: o.cleanSound = !o.cleanSound; return CHANGED;
     case I_REWIND: o.rewind = !o.rewind; return CHANGED;
     case I_RUNAHEAD: o.runAhead = !o.runAhead; return CHANGED;
+    case I_TIMER: o.timer = !o.timer; return CHANGED;
+    case I_POWER: o.assistPower = !o.assistPower; return CHANGED;
+    case I_LIVES: o.assistLives = !o.assistLives; return CHANGED;
+    case I_DYNAMITE: o.assistDynamite = !o.assistDynamite; return CHANGED;
+    case I_CLEAR_TIMES: return k == OK ? CLEAR_TIMES : NONE;
     }
     return NONE;
 }
